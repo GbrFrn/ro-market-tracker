@@ -34,16 +34,9 @@ const STATUS = { good: '#0ca30c', warn: '#fab219', serious: '#ec835a', crit: '#d
 let STATE = null;
 let sel = { server: null, side: null };
 
-// Preferências do navegador ficam sob um prefixo único. `ls()` migra o que
-// existia sob o prefixo antigo uma vez, para ninguém perder ajuste ao atualizar.
+// Preferências do navegador ficam sob um prefixo único.
 const LS = 'mt:';
-const lsGet = (k) => {
-  const v = localStorage.getItem(LS + k);
-  if (v !== null) return v;
-  const old = null;
-  if (old !== null) localStorage.setItem(LS + k, old);
-  return old;
-};
+const lsGet = (k) => localStorage.getItem(LS + k);
 const lsSet = (k, v) => localStorage.setItem(LS + k, String(v));
 // no deploy em nuvem com DASH_TOKEN: localStorage.setItem('mt:token', '...')
 const API_TOKEN = lsGet('token');
