@@ -1,6 +1,15 @@
 # Market Tracker
 
+[![CI](https://github.com/GbrFrn/ro-market-tracker/actions/workflows/ci.yml/badge.svg)](https://github.com/GbrFrn/ro-market-tracker/actions/workflows/ci.yml)
+![Node 18+](https://img.shields.io/badge/node-%E2%89%A518-informational)
+![sem dependências](https://img.shields.io/badge/depend%C3%AAncias-0-informational)
+[![MIT](https://img.shields.io/badge/licen%C3%A7a-MIT-informational)](LICENSE)
+
 Monitora um item do *shop search* do Ragnarok Online LATAM (`ro.gnjoylatam.com`) e diz se você está precificado para vender rápido ou para vender caro. A conta que ele faz não é a do mercado, é a sua: quanto você escoa por dia em cada profundidade de fila, quantas lojas entram na sua frente por hora e quantas horas faltam para o seu estoque acabar.
+
+![Painel do tracker em modo demo](docs/img/dashboard.png)
+
+<sub>Imagem do `npm run demo`: item, lojas e vendedores fictícios, nenhum dado real.</sub>
 
 ## Requisitos
 

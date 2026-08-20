@@ -1,6 +1,6 @@
 {
   "name": "ro-market-tracker",
-  "version": "1.18.0",
+  "version": "1.19.0",
   "description": "Terminal de mercado + insights automáticos para um item de shop-search em ro.gnjoylatam.com",
   "license": "MIT",
   "private": true,
@@ -9,6 +9,7 @@
     "start": "node server.js",
     "setup": "node scripts/setup.mjs",
     "setup:cloud": "node scripts/setup-cloud.mjs",
+    "demo": "node scripts/demo.mjs",
     "test": "node --test test/engine.test.mjs test/worker.test.mjs test/pipeline.test.mjs",
     "config:sync": "node scripts/sync-config.mjs",
     "config:check": "node scripts/sync-config.mjs --check",

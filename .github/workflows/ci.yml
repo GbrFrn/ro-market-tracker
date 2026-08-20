@@ -1,0 +1,25 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        node: [18, 20, 22]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ matrix.node }}
+      - name: Testes
+        run: npm test
+      - name: Sintaxe de todos os arquivos
+        run: |
+          for f in lib/*.js server.js public/app.js cloud/src/*.mjs scripts/*.mjs; do
+            node --check "$f"
+          done

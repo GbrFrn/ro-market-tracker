@@ -18,8 +18,10 @@ const { spawn } = require('child_process');
 const E = require('./lib/engine');
 
 const ROOT = __dirname;
-const CONFIG = JSON.parse(fs.readFileSync(path.join(ROOT, 'config.json'), 'utf8'));
-const DATA_DIR = path.join(ROOT, 'data');
+// MT_CONFIG e MT_DATA_DIR existem para o modo demo (scripts/demo.mjs) rodar
+// sem encostar na sua configuração nem nos seus dados.
+const CONFIG = JSON.parse(fs.readFileSync(process.env.MT_CONFIG || path.join(ROOT, 'config.json'), 'utf8'));
+const DATA_DIR = process.env.MT_DATA_DIR || path.join(ROOT, 'data');
 const HISTORY_FILE = path.join(DATA_DIR, 'history.jsonl');
 const LATEST_FILE = path.join(DATA_DIR, 'latest.json');
 const NEWS_FILE = path.join(DATA_DIR, 'news.jsonl');

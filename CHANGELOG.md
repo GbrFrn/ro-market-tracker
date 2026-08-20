@@ -7,6 +7,21 @@
 
 Formato baseado em [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/). Versionamento [SemVer](https://semver.org/lang/pt-BR/).
 
+## [1.19.0] — 2026-08-20
+
+### Corrigido: nome de loja no CHANGELOG
+
+A entrada da primeira versão citava o nome das lojas do deployment de referência, o que identificava o dono dentro do jogo. A verificação que eu tinha feito antes do primeiro commit falhou por um motivo bobo e importante: `grep -i` não dobra caixa em caractere acentuado, então o nome em maiúsculas passou por um filtro escrito em minúsculas. Toda checagem de vazamento agora normaliza acento e caixa antes de comparar.
+
+O nome saiu do arquivo e de todos os commits (`git filter-branch`), e o repositório foi recriado do zero para não sobrar objeto órfão alcançável por SHA. De quebra, o CHANGELOG deixou de citar item, servidor e nomes dos workers publicados: o registro técnico não precisa deles.
+
+### Adicionado: modo demo e CI
+
+- **`npm run demo`** sobe o dashboard com um mercado inventado (item, lojas, vendedores e histórico de 3 dias), sem rede e sem tocar na sua configuração. Os números passam pelo mesmo motor do runtime real, então a tela mostra cálculo, não desenho. Serve para ver o projeto antes de configurar e é a origem das imagens do README.
+- `server.js` aceita `MT_CONFIG` e `MT_DATA_DIR`, que é como o demo roda isolado.
+- **GitHub Actions**: testes em Node 18, 20 e 22 a cada push e PR, mais checagem de sintaxe de todos os arquivos.
+- Quatro badges no README: CI, Node 18+, zero dependências e licença. Todos verificáveis, nenhum contador de estrela.
+
 ## [1.18.0] — 2026-08-20
 
 ### Adicionado: o assistente leva até o ar
