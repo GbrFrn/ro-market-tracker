@@ -1,8 +1,4 @@
-// Utilitários compartilhados pelos workers da nuvem (main/collector/brain).
-// A separação em workers é a defesa DEFINITIVA contra o teto de 10ms de CPU
-// do plano free (apagões de 15/08 e 16/08/2026): cada invocação de cada worker
-// tem o SEU orçamento de CPU e o seu isolate — a análise pesada nunca mais
-// compete com a coleta.
+// Utilitários compartilhados pelos workers da nuvem.
 
 const DEFAULT_ACTION_ID = '40a3f7a2ade1ce8f0b65438f43a533e65968363fe9';
 
@@ -53,11 +49,9 @@ export function makeDayOf(cfg) {
   return (ts) => new Date(ts + offMin * 60000).toISOString().slice(0, 10);
 }
 
-// ---------- volume por hora, INCREMENTAL ----------
-// Antes: cada recálculo relia 7 dias de history (milhares de linhas) só para
-// somar ΔmVol por hora — dezenas de ms de CPU num teto de 10 (apagão nº 4).
-// Agora o brain soma o Δ do PRÓPRIO tick num balde por dia/hora; a leitura é
-// O(7×24). Mesma semântica: só Δ positivo entra, dias além de 7 caem fora.
+// ---------- volume por hora, incremental ----------
+// O brain soma o Δ do próprio tick num balde dia/hora; ler é O(7x24). Varrer
+// 7 dias de history a cada recálculo custava dezenas de ms num teto de 10.
 export const VOL_HOURS_DAYS = 7;
 
 export function volHoursAdd(store, dayKey, hour, dv) {

@@ -1,10 +1,5 @@
-// Worker worker de coleta — SÓ a coleta, em TRÊS fatias de cron com UM fetch
-// gnjoy por invocação (10ms duros de CPU no free; cada fetch+parse custa
-// ~4-5ms — ver collect.mjs):
-//   */2      (pares)     → fatia VENDA:  frente do livro VENDA + beat
-//   1-59/4   (1,5,9,...) → fatia MARKET: agregado do site (ΔmVol=vendas) + beatB
-//   3-59/4   (3,7,11,...)→ fatia AUX: série OU cauda do livro VENDA + beatB
-// Deploy: wrangler.collector.jsonc.
+// Entrada do worker de coleta: mapeia cada cron para a sua fatia.
+// Um fetch por invocação — ver collect.mjs. Deploy: wrangler.collector.jsonc.
 import { collectSnapshot } from './collect.mjs';
 
 const SLICE_BY_CRON = {

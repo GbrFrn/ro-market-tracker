@@ -34,12 +34,10 @@ export function kvSetStmt(db, key, obj) {
     .bind(key, JSON.stringify(obj));
 }
 
-// ---------- inteligência de concorrentes: UMA LINHA POR VENDEDOR ----------
-// O blob único `intel` chegou a 246KB e era lido+reescrito a cada tick de 2
-// min: parse+stringify+bind do blob inteiro sozinhos passavam do teto de 10ms
-// do free (apagão nº 4, 18/08/2026 — 44% dos ticks do brain mortos). Com uma
-// linha por vendedor o tick paga só pelos vendedores DO LIVRO ATUAL.
-// Chave: `intel:s:<sellerKey>`. Pendências seguem num blob próprio (pequeno).
+// ---------- intel: uma linha kv por vendedor ----------
+// Chave `intel:s:<sellerKey>`; pendências num blob próprio. O blob único
+// chegou a 246 KB relido e reescrito a cada tick — sozinho passava do teto de
+// CPU. Assim o tick paga só pelos vendedores do livro atual.
 export const INTEL_PREFIX = 'intel:s:';
 const CHUNK = 60; // teto conservador de binds por statement no D1
 
@@ -135,14 +133,10 @@ export function insertSaleStmt(db, rec) {
 
 const parseRows = (res) => (res.results || []).map((r) => { try { return JSON.parse(r.obj); } catch { return null; } }).filter(Boolean);
 
-// Leitura ENXUTA do histórico: o json_extract roda no SQLite (CPU do D1), não
-// no isolate — o ciclo deixa de pagar JSON.parse de milhares de blobs a cada
-// 2 min (foi o que estourou o limite de CPU do Worker em 15/08/2026 e matou a
-// coleta em silêncio). Campos: measureRates (t, yourPrice, yourUnitsAhead).
-// O FILTRO `yourPrice IS NOT NULL` é parte da defesa: measureRates descarta
-// essas linhas de qualquer jeito (só mede quando VOCÊ está no livro), e
-// trazê-las custava dezenas de ms de CPU no isolate nos ticks de recálculo —
-// em modo repondo estoque, 100% das linhas eram lixo (apagão nº 4, 18/08).
+// Leitura enxuta do histórico: o json_extract roda no SQLite, não no isolate —
+// parsear milhares de blobs a cada 2 min estourava o teto de CPU. O filtro
+// `yourPrice IS NOT NULL` é parte da defesa: measureRates descarta essas linhas
+// de qualquer jeito (só mede com você no livro).
 export async function queryHistorySlim(db, server, side, sinceMs) {
   const res = await db.prepare(
     "SELECT json_extract(obj,'$.t') AS t, json_extract(obj,'$.mVol') AS mVol, " +

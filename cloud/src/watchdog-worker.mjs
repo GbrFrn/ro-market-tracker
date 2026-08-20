@@ -1,20 +1,12 @@
-// Worker worker vigia — vigia INDEPENDENTE (cron a cada 10 min).
-//
-// Worker próprio de propósito: sobrevive a deploy quebrado do coletor, do
-// brain e do dashboard. Zero imports do engine — nada aqui cresce ou quebra
-// junto com o resto. Três checagens, mensagens distintas:
-//   1. `beat` (heartbeat do worker de coleta) parado >12 min  ⇒ COLETA parada
-//      (o dado intradiário está sendo perdido — gravíssimo);
-//   2. a última linha de `history` parada >12 min          ⇒ COLETA CEGA: o
-//      worker roda e bate o coração, mas nenhuma fonte entrega dado novo. Foi
-//      exatamente o buraco de 5h de 18/08/2026 (site fora + espelho congelado):
-//      `beat` avançou o tempo todo e o vigia de batimento não viu nada. Vigiar
-//      batimento NÃO é vigiar dado;
-//   3. `brainBeat` (worker de análise) parado >15 min              ⇒ ANÁLISE parada
-//      (coleta segue; alertas/vendas atrasados — grave, não catastrófico);
-//   4. o PRÓPRIO D1 falhando                               ⇒ alerta direto no
-//      Discord (sem depender do banco para avisar).
-// Alerta 1×/h por tipo (throttle em kv) + aviso de normalização quando volta.
+// Vigia independente (cron de 10 min). Worker próprio e sem imports do engine:
+// precisa sobreviver a um deploy quebrado dos outros três. Quatro checagens,
+// cada uma com mensagem própria:
+//   1. `beat` parado >12 min                 -> COLETA parada;
+//   2. última linha de `history` parada >12min -> COLETA CEGA: o coletor bate o
+//      coração mas nenhuma fonte entrega dado. Vigiar batimento não é vigiar dado;
+//   3. `brainBeat` parado >15 min            -> ANÁLISE parada (coleta segue);
+//   4. D1 inacessível                        -> alerta direto no Discord.
+// Um alerta por hora por tipo (throttle em kv) e aviso quando normaliza.
 const STALE_COLLECT_MIN = 12;
 const STALE_DATA_MIN = 12;
 const STALE_BRAIN_MIN = 15;

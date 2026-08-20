@@ -1,18 +1,14 @@
-// Market Tracker — Worker (Cloudflare): portão de senha + cron + APIs + dashboard.
-// Com assets.run_worker_first, TODA requisição passa por aqui: sem sessão (ou
-// token), qualquer rota devolve a página de login; autenticado, os estáticos
-// saem do binding ASSETS e as /api/* dos handlers abaixo.
-// Segredo: DASH_TOKEN (wrangler secret put). Sem ele definido, tudo fica aberto.
+// Worker do dashboard: portão de senha + APIs + estáticos.
+// Com assets.run_worker_first toda requisição passa por aqui — sem sessão ou
+// token, qualquer rota devolve o login. Segredo: DASH_TOKEN (wrangler secret
+// put); sem ele definido, o dashboard fica aberto.
 import E from '../../lib/engine.js';
 import { kvGet, kvGetRawText, kvSetStmt, insertNewsStmt, queryHistorySlim, queryHistoryRawJson, queryNewsRawJson, querySales, salesTotals, findSaleByJsonId, updateSaleStmt } from './store.mjs';
 import { parseCfg, makeFormatters, makeHourOf } from './common.mjs';
 import { collectSnapshot } from './collect.mjs';
 
-// Este worker NÃO tem mais cron: desde a separação em workers (pós-apagões de
-// CPU de 15-16/08/2026), a coleta mora no worker de coleta (*/2), a análise no
-// worker de análise (1-59/2) e a vigilância no worker vigia (10 min) — cada um com o
-// próprio orçamento de 10ms de CPU do plano free e o próprio isolate. Aqui
-// ficam só o portão de senha, o dashboard e as APIs.
+// Sem cron: coleta, análise e vigia moram em workers próprios, cada um com o
+// seu orçamento de CPU. Aqui ficam senha, dashboard e APIs.
 
 const json = (obj, status = 200) => new Response(JSON.stringify(obj), {
   status, headers: { 'Content-Type': 'application/json; charset=utf-8' },

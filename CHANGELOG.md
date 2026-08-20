@@ -7,6 +7,18 @@
 
 Formato baseado em [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/). Versionamento [SemVer](https://semver.org/lang/pt-BR/).
 
+## [1.16.0] — 2026-08-20
+
+### Mudado — estrutura: um subsistema por arquivo, comentário só onde ele paga
+
+Passada de qualidade antes do código ficar público. Nenhuma regra de mercado mudou: o briefing gerado com o estado de produção saiu **byte a byte igual** ao anterior (fora duas linhas de cabeçalho encurtadas de propósito), e o posicionamento devolve os mesmos números.
+
+- **`lib/engine.js` (2.179 linhas, 47 funções) virou 12 módulos** com um assunto cada — `util`, `sources`, `market`, `position`, `rates`, `flow`, `advice`, `notify`, `sales`, `alerts`, `intel`, `briefing` — e um barrel que preserva a superfície pública inteira. Os dois runtimes e os testes não mudaram uma linha de import. Maior arquivo agora: 431 linhas.
+- **Funções gigantes divididas** pelo que cada pedaço faz: `computePositioning` (155) virou `rankBook` + `rateContext` + `priceAnchors` + `ladderRung` + `yourPosition` + 25 linhas de orquestração; `buildBriefing` (186) virou quatro seções que devolvem as próprias linhas; `pollOnce` (214) virou `collectMarket` + `collectSide` + 30 linhas de ciclo.
+- **Comentário passou de narrativa a invariante**: sumiram os relatos de incidente com data e número (isso é o que o CHANGELOG existe para guardar) e as duplicatas do README. Ficou o "por que" que faz um código correto parecer errado — semântica invertida do site, empate pessimista, cauda velha sem veredito, o teto de 10 ms. Densidade de comentário no motor: 20% → 14%, e nenhum bloco de 20 linhas sobreviveu.
+- **Documentação em camadas**: README (139 linhas) é a porta de entrada — o que é, como rodar em dois comandos, config e escopo. A profundidade foi para `docs/`: como funciona, escoamento, notificações, motor de ação, prompt de análise.
+- `state.appName`/`state.ticker` também no runtime local (o dashboard já lia do config na nuvem).
+
 ## [1.15.0] — 2026-08-20
 
 ### Mudado — o repositório deixa de conhecer o item, a loja e a conta de alguém

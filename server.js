@@ -199,6 +199,8 @@ state.itemId = CONFIG.itemId;
 state.itemName = CONFIG.itemName;
 state.shopNameMatch = CONFIG.shopNameMatch;
 state.primarySide = CONFIG.primarySide;
+state.appName = IDENT.name;
+state.ticker = IDENT.ticker;
 state.slowDaysThreshold = CONFIG.slowDaysThreshold || 7;
 state.farmPerHour = CONFIG.farmPerHour || 0;
 // vendas: fonte da verdade é o sales.jsonl (durável, sem cap). Migração única
@@ -320,6 +322,204 @@ function estimateDailyRate(server) {
 }
 
 let polling = false;
+// Agregado, série diária e conciliações do servidor. Devolve o contexto que o
+// resto do ciclo consome: mercado, ritmo e os gatilhos já resolvidos.
+async function collectMarket(server, srv) {
+    let market = null;
+    try { market = await collectors.fetchMarketPrice(server); }
+    catch (e) { log(`market ${server}: ${e.message}`); }
+    if (market) srv.svrId = market.svrId;
+    await sleep(CONFIG.requestGapMs);
+
+    // série diária: 1 requisição a cada dailySeriesRefreshMin (default 30)
+    const refreshMs = (CONFIG.dailySeriesRefreshMin || 30) * 60000;
+    if (srv.svrId && (!srv.seriesUpdatedAt || Date.now() - srv.seriesUpdatedAt > refreshMs)) {
+      try {
+        const prevLastFull = srv.series && srv.series[1] ? srv.series[1].date : null;
+        srv.series = await collectors.fetchDailySeries(server, srv.svrId);
+        srv.seriesUpdatedAt = Date.now();
+        const lastFull = srv.series[1];
+        if (lastFull && prevLastFull && lastFull.date !== prevLastFull) {
+          pushNews('mercado', 'info', `${server}: dia ${lastFull.date} fechou com ${nf(lastFull.vol)} un. vendidas (médio ${z(lastFull.avg)}, faixa ${z(lastFull.min)}–${z(lastFull.max)})`);
+        }
+        log(`${server}: série diária ok (${srv.series.length} dias; último completo ${lastFull ? `${lastFull.date} = ${nf(lastFull.vol)} un.` : '—'})`);
+      } catch (e) { log(`série ${server}: ${e.message}`); }
+      await sleep(CONFIG.requestGapMs);
+    }
+
+    // agregado indisponível mas série presente ⇒ sintetiza a faixa
+    if (!market && srv.series && srv.series.length >= 2) {
+      market = {
+        min: Math.min(...srv.series.map((d) => d.min)),
+        max: Math.max(...srv.series.map((d) => d.max)),
+        avg: srv.series[1].avg, vol: null, synthetic: true,
+      };
+    }
+    // blindagem contra agregado envenenado por venda-outlier (ver engine);
+    // aviso no feed só na TRANSIÇÃO (liga/desliga), nunca a cada ciclo
+    E.sanitizeMarketAvg(market, srv.series);
+    const prevAvgAdjusted = !!(srv.market && srv.market.avgAdjusted);
+    if (market && market.avgAdjusted && !prevAvgAdjusted) {
+      pushNews('mercado', 'warn', `${server}: média do agregado do site (${z(market.avgRaw)}) descolou da realidade recente — provável venda-outlier (máx ${z(market.max)}); usando a mediana 7d ${z(market.avg)} como média praticada até normalizar.`);
+    } else if (market && !market.avgAdjusted && prevAvgAdjusted) {
+      pushNews('mercado', 'good', `${server}: agregado do site voltou ao normal — média praticada de volta à fonte (${z(market.avg)}).`);
+    }
+    const prevMktVol = srv.market && srv.market.vol != null ? srv.market.vol : null;
+    // ΔV do ciclo: veredito preliminar venda × fechamento nos alertas de sumiço
+    const mktDv = market && market.vol != null && prevMktVol != null ? Math.max(0, market.vol - prevMktVol) : null;
+    srv.market = market;
+    // log do "montante vendido": cada acréscimo do volume cumulativo vira
+    // evento com o horário da DETECÇÃO — base para achar horário de pico
+    if (market && market.vol != null && prevMktVol != null && market.vol > prevMktVol) {
+      emitEvent({ t: Date.now(), server, type: 'mkt_vol_delta', dv: market.vol - prevMktVol, vol: market.vol });
+    }
+    // conciliação de vendas pendentes com o volume cumulativo do servidor
+    if (market && market.vol != null) reconcilePendingSales(server, market.vol);
+    const rate = estimateDailyRate(server);
+    // gatilhos do motor de ação resolvidos UMA vez por servidor (relativos ao
+    // mercado viram absolutos aqui, onde média e ritmo são conhecidos)
+    const rules = E.adviceCfg(ENGINE_CFG, { avg: market && market.avg, dailyRate: rate && rate.perDay });
+    srv.dailyRate = rate ? rate.perDay : null;
+    srv.rateBasis = rate ? rate.basis : null;
+
+  return { market, mktDv, prevMktVol, rate, rules };
+}
+
+// Um lado do livro, do fetch ao estado: posicionamento, deltas, vendas, intel,
+// recomendação, histórico e notificações.
+async function collectSide(server, srv, side, ctx) {
+  const { market, mktDv, prevMktVol, rate, rules } = ctx;
+    // primária: RSC oficial (tempo quase real); fallback: Paramercado
+    let book = null;
+    try { book = await collectors.fetchTrading(server, side.storeType); }
+    catch (e) { log(`trading ${server}/${side.key}: ${e.rateLimited ? 'fonte oficial em cooldown (429)' : e.message}`); }
+    if (!book && CONFIG.paramercadoFallback !== false) {
+      try {
+        book = await collectors.fetchTradingParamercado(server, side.storeType);
+        log(`${server}/${side.key}: livro via Paramercado (snapshot ${new Date(book.dataTs).toLocaleTimeString('pt-BR')})`);
+      } catch (e) { log(`paramercado ${server}/${side.key}: ${e.rateLimited ? 'em cooldown (429)' : e.message}`); }
+    }
+    if (book) {
+      try {
+        const prev = srv[side.key] || null;
+        // baseline = estado anterior com dataTs (livro VAZIO fresco também
+        // vale — "nada listado em T" é informação)
+        const baseTs = prev && prev.dataTs != null ? prev.dataTs : null;
+        // NUNCA regredir: dado não-mais-novo não sobrescreve nem compara
+        if (baseTs != null && book.dataTs <= baseTs) {
+          log(`${server}/${side.key}: ${book.source} (${new Date(book.dataTs).toLocaleTimeString('pt-BR')}) não é mais novo que o estado — mantendo`);
+          await sleep(CONFIG.requestGapMs);
+          return;
+        }
+        if (prev && prev.source && prev.source !== book.source) {
+          pushNews('coleta', 'info', `${server}/${side.key}: livro passou a vir da ${book.source === 'paramercado' ? 'fonte alternativa (Paramercado, snapshot atrasado)' : 'fonte oficial (tempo quase real)'}`);
+        }
+        // FLUXO do livro (chegadas/vida das listagens): ssi novo = chegada,
+        // ssi que some = morte. Livro truncado não dá veredito (o meio pode
+        // estar faltando), então o tick inteiro é pulado — trackFlow com
+        // lista vazia é no-op.
+        const fk = server + '|' + side.key;
+        const flow = E.trackFlow(flowMem.get(fk) || {}, book.truncated ? [] : book.list, {
+          now: book.dataTs, betterIsLower: side.betterIsLower,
+        });
+        flowMem.set(fk, flow);
+        const curve = E.flowCurve(flow, { now: Date.now() });
+        const dumpWin = side.key === 'VENDA' ? E.dumpWindow(flow, rules) : null;
+        // realidade medida: sua vazão por profundidade de fila + fluxo dela
+        const measured = E.measureRates(
+          histMem.filter((r) => r.server === server && r.side === side.key),
+          state.salesLog.filter((s) => s.server === server && s.side === side.key),
+          Date.now());
+        measured.flow = curve;
+        const pos = E.computePositioning(book.list, side.betterIsLower, market, rate, ENGINE_CFG, measured);
+        // comparações MONOTÔNICAS por frescor; deltas/intel exigem livro
+        // anterior NÃO-vazio; vendas só exigem baseline.
+        // Modo repondo estoque: comparações SUAS pausam, e o 1º ciclo após
+        // sair (prev.restocking) é baseline novo — reposição não vira venda.
+        const restocking = !!(state.restockMode && state.restockMode.on);
+        const prevWasRestocking = !!(prev && prev.restocking);
+        const fresher = baseTs != null;
+        const hadRows = !!(prev && prev.rows && prev.rows.length);
+        const userCmp = fresher && !restocking && !prevWasRestocking;
+        const deltas = userCmp && hadRows ? E.buildDeltaAlerts(prev, pos, side.betterIsLower, ENGINE_CFG, mktDv) : [];
+        const attr = userCmp && hadRows ? E.aheadAttribution(prev, pos, side.betterIsLower) : null;
+        const sales = userCmp ? E.detectSales(prev, pos, side.key) : [];
+        // SUA última reprecificação neste lado — base da latência de reação
+        const youMovedAt = restocking ? null : (attr && attr.youMoved ? Date.now() : (prev && prev.youMovedAt) || null);
+        E.updateCompetitorIntel(intelCtx, server, side.key, fresher && hadRows ? prev : null, pos, book, rate, prevMktVol, market && market.vol != null ? market.vol : null, youMovedAt, restocking);
+        // motor de ação: recomendação única do ciclo (regras auditáveis)
+        const lastSale = state.salesLog.find((s) => s.server === server && s.side === side.key && !s.pending && (s.units || 0) > 0);
+        const advice = restocking
+          ? { action: 'pausado', title: '📦 Modo repondo estoque — recomendações pausadas até você encerrar.' }
+          : E.decideAction({
+            pos, sideKey: side.key, rate,
+            hourLocal: new Date().getHours(),
+            sinceLastSaleMin: lastSale ? Math.round((Date.now() - lastSale.t) / 60000) : null,
+            comps: srv.competitors || [],
+            volHours: side.key === 'VENDA' ? E.volumeByHour(histMem.filter((r) => r.server === server && r.side === 'VENDA'), (ts) => new Date(ts).getHours()) : null,
+            rules,
+            dumpWin,
+          });
+        // 1º o estado avança e o histórico grava; notificações por último
+        srv[side.key] = { totalCount: book.totalCount, truncated: book.truncated, source: book.source, dataTs: book.dataTs, fetchedAt: Date.now(), storeType: side.storeType, youMovedAt, advice, restocking: restocking || undefined, ...trimForState(pos) };
+        appendHistory(server, side.key, market, pos, book.source, attr, restocking);
+        for (const it of deltas) pushNews('mercado', it.level, `${server}/${side.key}: ${it.text.replace(/^Δ /, '')}`);
+        if (sales.length) {
+          for (const ev of sales) {
+            const rec = { t: Date.now(), server, side: side.key, ...ev };
+            // pendente = sumiço total (venda × recriação × renovação); id
+            // para o dono confirmar via POST /api/sales/confirm. Guarda o
+            // volume do ciclo ANTERIOR para a conciliação com o mercado.
+            if (rec.pending) {
+              rec.id = rec.t.toString(36) + '-' + Math.random().toString(36).slice(2, 6);
+              if (prevMktVol != null) rec.mktVolBefore = prevMktVol;
+            }
+            state.salesLog.unshift(rec);
+            appendJsonl(SALES_FILE, rec);
+            pos.insights.items.unshift({ level: rec.pending ? 'warn' : 'good', text: `Δ ${ev.text}` });
+            pushNews('venda', rec.pending ? 'warn' : 'good', `${server}/${side.key}: ${ev.text}`);
+            log(`${rec.pending ? 'VENDA? (confirmar)' : 'VENDA DETECTADA'} ${server}/${side.key}: ${ev.text}`);
+          }
+          state.salesLog.length = Math.min(state.salesLog.length, 100);
+          const total = sales.reduce((s, ev) => s + ev.units, 0);
+          const notifTitle = `${CONFIG.itemName} · ${server}`;
+          const notifBody = sales.length === 1 ? sales[0].text : `${nf(total)} un. em ${sales.length} vitrines — veja o dashboard.`;
+          notifyToast(notifTitle, notifBody);
+          notifyDiscord('💰 ' + notifTitle, notifBody);
+        }
+        // perda de liderança (undercut): quem, quanto, quão mais barato
+        const uc = userCmp && hadRows ? E.detectUndercut(prev, pos, side.key, side.betterIsLower) : null;
+        if (uc) {
+          pushNews('concorrente', 'warn', `${server}/${side.key}: ${uc.text}`);
+          pos.insights.items.unshift({ level: 'warn', text: `Δ ${uc.text}` });
+          notifyToast(`Undercut · ${server}`, uc.text);
+          notifyDiscord(`⚔️ Undercut · ${CONFIG.itemName} · ${server}`, uc.text);
+          log(`UNDERCUT ${server}/${side.key}: ${uc.text}`);
+        }
+        // ação recomendada mudou para algo ACIONÁVEL ⇒ avisa (1× por transição)
+        const prevAdv = prev && prev.advice;
+        if (advice && ['cortar', 'ajustar', 'listar'].includes(advice.action) &&
+            (!prevAdv || prevAdv.action !== advice.action || prevAdv.targetPrice !== advice.targetPrice)) {
+          const msg = advice.title + (advice.detail ? ' ' + advice.detail : '');
+          pushNews('acao', 'warn', `${server}/${side.key}: ${msg}`);
+          notifyToast(`⚡ Ação · ${server}`, advice.title);
+          notifyDiscord(`⚡ Ação · ${CONFIG.itemName} · ${server}`, msg);
+          log(`AÇÃO ${server}/${side.key}: ${advice.title}`);
+        }
+        // dump comprável APARECEU no livro ⇒ alerta imediato (janela de minutos)
+        const dumps = fresher && hadRows ? E.detectDumpOpportunity(prev, pos, ENGINE_CFG) : [];
+        for (const ev of dumps) {
+          pushNews('acao', 'good', `${server}/${side.key}: ${ev.text}`);
+          notifyToast(`🟢 Dump comprável · ${server}`, ev.text);
+          notifyDiscord(`🟢 Oportunidade · ${CONFIG.itemName} · ${server}`, ev.text);
+          log(`DUMP ${server}/${side.key}: ${ev.text}`);
+        }
+        const you = pos.you;
+        log(`${server}/${side.key} [${book.source}]: ${book.list.length} ofertas${you ? `, você ${you.rank}º @ ${you.price} (${you.unitsAhead} à frente)` : ', você ausente'}`);
+      } catch (e) { log(`engine ${server}/${side.key}: ${e.message}`); }
+    }
+}
+
 async function pollOnce() {
   if (polling) return; // evita ciclos sobrepostos (timer + /api/refresh)
   polling = true;
@@ -331,200 +531,16 @@ async function pollOnce() {
     });
     for (const server of CONFIG.servers) {
       const srv = state.servers[server] = state.servers[server] || {};
-      let market = null;
-      try { market = await collectors.fetchMarketPrice(server); }
-      catch (e) { log(`market ${server}: ${e.message}`); }
-      if (market) srv.svrId = market.svrId;
-      await sleep(CONFIG.requestGapMs);
-
-      // série diária: 1 requisição a cada dailySeriesRefreshMin (default 30)
-      const refreshMs = (CONFIG.dailySeriesRefreshMin || 30) * 60000;
-      if (srv.svrId && (!srv.seriesUpdatedAt || Date.now() - srv.seriesUpdatedAt > refreshMs)) {
-        try {
-          const prevLastFull = srv.series && srv.series[1] ? srv.series[1].date : null;
-          srv.series = await collectors.fetchDailySeries(server, srv.svrId);
-          srv.seriesUpdatedAt = Date.now();
-          const lastFull = srv.series[1];
-          if (lastFull && prevLastFull && lastFull.date !== prevLastFull) {
-            pushNews('mercado', 'info', `${server}: dia ${lastFull.date} fechou com ${nf(lastFull.vol)} un. vendidas (médio ${z(lastFull.avg)}, faixa ${z(lastFull.min)}–${z(lastFull.max)})`);
-          }
-          log(`${server}: série diária ok (${srv.series.length} dias; último completo ${lastFull ? `${lastFull.date} = ${nf(lastFull.vol)} un.` : '—'})`);
-        } catch (e) { log(`série ${server}: ${e.message}`); }
-        await sleep(CONFIG.requestGapMs);
-      }
-
-      // agregado indisponível mas série presente ⇒ sintetiza a faixa
-      if (!market && srv.series && srv.series.length >= 2) {
-        market = {
-          min: Math.min(...srv.series.map((d) => d.min)),
-          max: Math.max(...srv.series.map((d) => d.max)),
-          avg: srv.series[1].avg, vol: null, synthetic: true,
-        };
-      }
-      // blindagem contra agregado envenenado por venda-outlier (ver engine);
-      // aviso no feed só na TRANSIÇÃO (liga/desliga), nunca a cada ciclo
-      E.sanitizeMarketAvg(market, srv.series);
-      const prevAvgAdjusted = !!(srv.market && srv.market.avgAdjusted);
-      if (market && market.avgAdjusted && !prevAvgAdjusted) {
-        pushNews('mercado', 'warn', `${server}: média do agregado do site (${z(market.avgRaw)}) descolou da realidade recente — provável venda-outlier (máx ${z(market.max)}); usando a mediana 7d ${z(market.avg)} como média praticada até normalizar.`);
-      } else if (market && !market.avgAdjusted && prevAvgAdjusted) {
-        pushNews('mercado', 'good', `${server}: agregado do site voltou ao normal — média praticada de volta à fonte (${z(market.avg)}).`);
-      }
-      const prevMktVol = srv.market && srv.market.vol != null ? srv.market.vol : null;
-      // ΔV do ciclo: veredito preliminar venda × fechamento nos alertas de sumiço
-      const mktDv = market && market.vol != null && prevMktVol != null ? Math.max(0, market.vol - prevMktVol) : null;
-      srv.market = market;
-      // log do "montante vendido": cada acréscimo do volume cumulativo vira
-      // evento com o horário da DETECÇÃO — base para achar horário de pico
-      if (market && market.vol != null && prevMktVol != null && market.vol > prevMktVol) {
-        emitEvent({ t: Date.now(), server, type: 'mkt_vol_delta', dv: market.vol - prevMktVol, vol: market.vol });
-      }
-      // conciliação de vendas pendentes com o volume cumulativo do servidor
-      if (market && market.vol != null) reconcilePendingSales(server, market.vol);
-      const rate = estimateDailyRate(server);
-      // gatilhos do motor de ação resolvidos UMA vez por servidor (relativos ao
-      // mercado viram absolutos aqui, onde média e ritmo são conhecidos)
-      const rules = E.adviceCfg(ENGINE_CFG, { avg: market && market.avg, dailyRate: rate && rate.perDay });
-      srv.dailyRate = rate ? rate.perDay : null;
-      srv.rateBasis = rate ? rate.basis : null;
-
+      const ctx = await collectMarket(server, srv);
       for (const side of E.SIDES) {
-        // primária: RSC oficial (tempo quase real); fallback: Paramercado
-        let book = null;
-        try { book = await collectors.fetchTrading(server, side.storeType); }
-        catch (e) { log(`trading ${server}/${side.key}: ${e.rateLimited ? 'fonte oficial em cooldown (429)' : e.message}`); }
-        if (!book && CONFIG.paramercadoFallback !== false) {
-          try {
-            book = await collectors.fetchTradingParamercado(server, side.storeType);
-            log(`${server}/${side.key}: livro via Paramercado (snapshot ${new Date(book.dataTs).toLocaleTimeString('pt-BR')})`);
-          } catch (e) { log(`paramercado ${server}/${side.key}: ${e.rateLimited ? 'em cooldown (429)' : e.message}`); }
-        }
-        if (book) {
-          try {
-            const prev = srv[side.key] || null;
-            // baseline = estado anterior com dataTs (livro VAZIO fresco também
-            // vale — "nada listado em T" é informação)
-            const baseTs = prev && prev.dataTs != null ? prev.dataTs : null;
-            // NUNCA regredir: dado não-mais-novo não sobrescreve nem compara
-            if (baseTs != null && book.dataTs <= baseTs) {
-              log(`${server}/${side.key}: ${book.source} (${new Date(book.dataTs).toLocaleTimeString('pt-BR')}) não é mais novo que o estado — mantendo`);
-              await sleep(CONFIG.requestGapMs);
-              continue;
-            }
-            if (prev && prev.source && prev.source !== book.source) {
-              pushNews('coleta', 'info', `${server}/${side.key}: livro passou a vir da ${book.source === 'paramercado' ? 'fonte alternativa (Paramercado, snapshot atrasado)' : 'fonte oficial (tempo quase real)'}`);
-            }
-            // FLUXO do livro (chegadas/vida das listagens): ssi novo = chegada,
-            // ssi que some = morte. Livro truncado não dá veredito (o meio pode
-            // estar faltando), então o tick inteiro é pulado — trackFlow com
-            // lista vazia é no-op.
-            const fk = server + '|' + side.key;
-            const flow = E.trackFlow(flowMem.get(fk) || {}, book.truncated ? [] : book.list, {
-              now: book.dataTs, betterIsLower: side.betterIsLower,
-            });
-            flowMem.set(fk, flow);
-            const curve = E.flowCurve(flow, { now: Date.now() });
-            const dumpWin = side.key === 'VENDA' ? E.dumpWindow(flow, rules) : null;
-            // realidade medida: sua vazão por profundidade de fila + fluxo dela
-            const measured = E.measureRates(
-              histMem.filter((r) => r.server === server && r.side === side.key),
-              state.salesLog.filter((s) => s.server === server && s.side === side.key),
-              Date.now());
-            measured.flow = curve;
-            const pos = E.computePositioning(book.list, side.betterIsLower, market, rate, ENGINE_CFG, measured);
-            // comparações MONOTÔNICAS por frescor; deltas/intel exigem livro
-            // anterior NÃO-vazio; vendas só exigem baseline.
-            // Modo repondo estoque: comparações SUAS pausam, e o 1º ciclo após
-            // sair (prev.restocking) é baseline novo — reposição não vira venda.
-            const restocking = !!(state.restockMode && state.restockMode.on);
-            const prevWasRestocking = !!(prev && prev.restocking);
-            const fresher = baseTs != null;
-            const hadRows = !!(prev && prev.rows && prev.rows.length);
-            const userCmp = fresher && !restocking && !prevWasRestocking;
-            const deltas = userCmp && hadRows ? E.buildDeltaAlerts(prev, pos, side.betterIsLower, ENGINE_CFG, mktDv) : [];
-            const attr = userCmp && hadRows ? E.aheadAttribution(prev, pos, side.betterIsLower) : null;
-            const sales = userCmp ? E.detectSales(prev, pos, side.key) : [];
-            // SUA última reprecificação neste lado — base da latência de reação
-            const youMovedAt = restocking ? null : (attr && attr.youMoved ? Date.now() : (prev && prev.youMovedAt) || null);
-            E.updateCompetitorIntel(intelCtx, server, side.key, fresher && hadRows ? prev : null, pos, book, rate, prevMktVol, market && market.vol != null ? market.vol : null, youMovedAt, restocking);
-            // motor de ação: recomendação única do ciclo (regras auditáveis)
-            const lastSale = state.salesLog.find((s) => s.server === server && s.side === side.key && !s.pending && (s.units || 0) > 0);
-            const advice = restocking
-              ? { action: 'pausado', title: '📦 Modo repondo estoque — recomendações pausadas até você encerrar.' }
-              : E.decideAction({
-                pos, sideKey: side.key, rate,
-                hourLocal: new Date().getHours(),
-                sinceLastSaleMin: lastSale ? Math.round((Date.now() - lastSale.t) / 60000) : null,
-                comps: srv.competitors || [],
-                volHours: side.key === 'VENDA' ? E.volumeByHour(histMem.filter((r) => r.server === server && r.side === 'VENDA'), (ts) => new Date(ts).getHours()) : null,
-                rules,
-                dumpWin,
-              });
-            // 1º o estado avança e o histórico grava; notificações por último
-            srv[side.key] = { totalCount: book.totalCount, truncated: book.truncated, source: book.source, dataTs: book.dataTs, fetchedAt: Date.now(), storeType: side.storeType, youMovedAt, advice, restocking: restocking || undefined, ...trimForState(pos) };
-            appendHistory(server, side.key, market, pos, book.source, attr, restocking);
-            for (const it of deltas) pushNews('mercado', it.level, `${server}/${side.key}: ${it.text.replace(/^Δ /, '')}`);
-            if (sales.length) {
-              for (const ev of sales) {
-                const rec = { t: Date.now(), server, side: side.key, ...ev };
-                // pendente = sumiço total (venda × recriação × renovação); id
-                // para o dono confirmar via POST /api/sales/confirm. Guarda o
-                // volume do ciclo ANTERIOR para a conciliação com o mercado.
-                if (rec.pending) {
-                  rec.id = rec.t.toString(36) + '-' + Math.random().toString(36).slice(2, 6);
-                  if (prevMktVol != null) rec.mktVolBefore = prevMktVol;
-                }
-                state.salesLog.unshift(rec);
-                appendJsonl(SALES_FILE, rec);
-                pos.insights.items.unshift({ level: rec.pending ? 'warn' : 'good', text: `Δ ${ev.text}` });
-                pushNews('venda', rec.pending ? 'warn' : 'good', `${server}/${side.key}: ${ev.text}`);
-                log(`${rec.pending ? 'VENDA? (confirmar)' : 'VENDA DETECTADA'} ${server}/${side.key}: ${ev.text}`);
-              }
-              state.salesLog.length = Math.min(state.salesLog.length, 100);
-              const total = sales.reduce((s, ev) => s + ev.units, 0);
-              const notifTitle = `${CONFIG.itemName} · ${server}`;
-              const notifBody = sales.length === 1 ? sales[0].text : `${nf(total)} un. em ${sales.length} vitrines — veja o dashboard.`;
-              notifyToast(notifTitle, notifBody);
-              notifyDiscord('💰 ' + notifTitle, notifBody);
-            }
-            // perda de liderança (undercut): quem, quanto, quão mais barato
-            const uc = userCmp && hadRows ? E.detectUndercut(prev, pos, side.key, side.betterIsLower) : null;
-            if (uc) {
-              pushNews('concorrente', 'warn', `${server}/${side.key}: ${uc.text}`);
-              pos.insights.items.unshift({ level: 'warn', text: `Δ ${uc.text}` });
-              notifyToast(`Undercut · ${server}`, uc.text);
-              notifyDiscord(`⚔️ Undercut · ${CONFIG.itemName} · ${server}`, uc.text);
-              log(`UNDERCUT ${server}/${side.key}: ${uc.text}`);
-            }
-            // ação recomendada mudou para algo ACIONÁVEL ⇒ avisa (1× por transição)
-            const prevAdv = prev && prev.advice;
-            if (advice && ['cortar', 'ajustar', 'listar'].includes(advice.action) &&
-                (!prevAdv || prevAdv.action !== advice.action || prevAdv.targetPrice !== advice.targetPrice)) {
-              const msg = advice.title + (advice.detail ? ' ' + advice.detail : '');
-              pushNews('acao', 'warn', `${server}/${side.key}: ${msg}`);
-              notifyToast(`⚡ Ação · ${server}`, advice.title);
-              notifyDiscord(`⚡ Ação · ${CONFIG.itemName} · ${server}`, msg);
-              log(`AÇÃO ${server}/${side.key}: ${advice.title}`);
-            }
-            // dump comprável APARECEU no livro ⇒ alerta imediato (janela de minutos)
-            const dumps = fresher && hadRows ? E.detectDumpOpportunity(prev, pos, ENGINE_CFG) : [];
-            for (const ev of dumps) {
-              pushNews('acao', 'good', `${server}/${side.key}: ${ev.text}`);
-              notifyToast(`🟢 Dump comprável · ${server}`, ev.text);
-              notifyDiscord(`🟢 Oportunidade · ${CONFIG.itemName} · ${server}`, ev.text);
-              log(`DUMP ${server}/${side.key}: ${ev.text}`);
-            }
-            const you = pos.you;
-            log(`${server}/${side.key} [${book.source}]: ${book.list.length} ofertas${you ? `, você ${you.rank}º @ ${you.price} (${you.unitsAhead} à frente)` : ', você ausente'}`);
-          } catch (e) { log(`engine ${server}/${side.key}: ${e.message}`); }
-        }
+        await collectSide(server, srv, side, ctx);
         await sleep(CONFIG.requestGapMs);
       }
-      // v1.14.0: lado COMPRA removido (o dono só vende) — sem spread
-      if (state.servers[server].COMPRA) delete state.servers[server].COMPRA;
-      if (state.servers[server].spread !== undefined) delete state.servers[server].spread;
+      // lado COMPRA foi removido: limpa o que sobrou de estados antigos
+      if (srv.COMPRA) delete srv.COMPRA;
+      if (srv.spread !== undefined) delete srv.spread;
       E.assignCompetitorColors(intel, server);
-      srv.competitors = E.competitorsSummary(intel, server, rate ? rate.perDay : null, CONFIG.competitorsMax || 50);
+      srv.competitors = E.competitorsSummary(intel, server, ctx.rate ? ctx.rate.perDay : null, CONFIG.competitorsMax || 50);
     }
     state.collector = { cooldowns: collectorStatus() };
     state.paramercado = collectors.paraScanMeta();

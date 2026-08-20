@@ -1,23 +1,14 @@
-// ANÁLISE (estágio 2 de 2) — worker de análise, cron 1-59/2 (minutos ímpares,
-// ~1 min depois de cada coleta do worker de coleta).
+// Análise (estágio 2 de 2). Consome o `snap` do coletor: deltas, vendas,
+// undercut, intel de concorrentes, motor de ação, notificações e o blob
+// `state` do dashboard. Isolate próprio: se estourar CPU, morre sozinho sem
+// levar a coleta junto e volta no tick seguinte.
 //
-// Consome o `snap` gravado pelo coletor e faz TODO o resto do antigo ciclo:
-// deltas de posição, detecção de vendas, undercut, inteligência de
-// concorrentes, motor de ação, notificações Discord e o blob `state` do
-// dashboard. Roda em worker/isolate PRÓPRIO: se estourar o teto de CPU do
-// plano free, morre SOZINHO — a coleta (worker separado) não perde um tick e
-// este worker se recupera no minuto ímpar seguinte via modo degradado.
-//
-// Defesas de CPU (lições dos apagões de 15-16/08 e do apagão nº 4, 18/08):
-//  1. modo degradado: sem análise completa há >8 min ⇒ pula recálculos
-//     pesados E o intel inteiro (nem lê) — barato por construção;
+// Defesas de CPU, em ordem de importância:
+//  1. modo degradado (sem análise completa há >8 min) pula recálculo e intel;
 //  2. no máximo UM recálculo de medições por tick, persistido na hora;
-//  3. custo do tick proporcional ao LIVRO, não à idade do tracker: o intel é
-//     UMA LINHA POR VENDEDOR (`intel:s:<key>`) — lê só quem pode mudar,
-//     reescreve só quem mudou — e a tabela de concorrentes é reconstruída
-//     card a card. O teto estrutural (≤7d, máx. 150) mora na rotação diária;
-//  4. nada de varredura de histórico no caminho quente: volume por hora é
-//     acumulado tick a tick em baldes e as medições só leem SUAS linhas.
+//  3. custo por tick proporcional ao LIVRO, não à idade: intel é uma linha kv
+//     por vendedor e os cards são reconstruídos um a um;
+//  4. nada de varredura de histórico no caminho quente.
 import E from '../../lib/engine.js';
 import { kvGet, kvGetMany, kvSetStmt, insertEventStmt, insertNewsStmt, insertSaleStmt, findSaleByJsonId, updateSaleStmt, queryHistorySlim, rotate, intelLoadSellers, intelSetManyStmts, intelDeleteStmt, intelIndex, insertEventsStmts, insertNewsStmts } from './store.mjs';
 import { parseCfg, makeFormatters, makeHourOf, makeDayOf, volHoursAdd, volHoursView, discordSend } from './common.mjs';

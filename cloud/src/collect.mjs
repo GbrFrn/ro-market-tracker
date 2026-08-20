@@ -1,29 +1,11 @@
-// COLETA (estágio 1 de 2) — worker de coleta, TRÊS crons em FATIAS com a
-// regra de UM fetch gnjoy por invocação:
-//   - fatia VENDA  (cron */2, pares): FRENTE do livro VENDA (ordenação
-//     crítica, 1 página) → linha `history` VENDA + `snap` + `beat`. O dado
-//     insubstituível, a cada 2 min.
-//   - fatia MARKET (cron 1-59/4): agregado do site (min/máx/média/mVol — o
-//     ΔmVol corrobora vendas) → snap.market + evento mkt_vol_delta + `beatB`.
-//   - fatia AUX    (cron 3-59/4): UMA ação por tick, por prioridade: série
-//     diária vencida OU cauda do livro VENDA (>1 página) → snap + `beatB`.
-//     O livro COMPRA saiu na v1.14.0 (o dono só vende).
+// Coleta (estágio 1 de 2). Três crons, UM fetch por invocação — o plano free
+// dá 10 ms de CPU por invocação e cada fetch+parse custa ~4-5 ms.
+//   */2    fatia VENDA  frente do livro -> history + snap + beat
+//   1-59/4 fatia MARKET agregado do site -> snap.market + beatB
+//   3-59/4 fatia AUX    série diária OU cauda do livro -> snap + beatB
 //
-// POR QUE um fetch por invocação: no free cada invocação tem 10ms de CPU
-// DUROS e cada fetch+parse gnjoy custa ~4-5ms medidos no tail (fetch+TLS+
-// inflate+decode+parse do flight de ~230KB). O ciclo inteiro (5-7 fetches,
-// 13-21ms+) vivia da tolerância de burst — que a plataforma retirou em
-// 17/08/2026 (apagão nº 3: ~7h de exceededCpu silencioso). Duas fatias ainda
-// flertavam com o teto (12ms medidos); com um fetch cada, toda invocação fica
-// em ~7-8ms com folga. Burst volta a ser o que deve ser: reserva para o frio
-// de isolate pós-deploy, não subsídio permanente.
-//
-// O que NÃO faz (mora no worker de análise, minutos ímpares, outro worker/isolate):
-// deltas, vendas, undercut, intel de concorrentes, advice, Discord, state.
-//
-// Regra de ouro: o coletor nunca ganha custo que cresça com a idade do
-// tracker (livro ≤ ~50 linhas por teto do site, série ≤ ~32 dias, snap ≤
-// ~40KB; intel/state nem são lidos aqui).
+// Não faz análise (isso é do brain) e não pode ganhar custo que cresça com a
+// idade do tracker: livro, série e snap são limitados por construção.
 import E from '../../lib/engine.js';
 import { kvGetMany, kvSetStmt, insertHistoryStmt, insertEventStmt, insertNewsStmt } from './store.mjs';
 import { parseCfg, makeFormatters, makePoliteFetch, sleep } from './common.mjs';
