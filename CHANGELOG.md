@@ -7,6 +7,27 @@
 
 Formato baseado em [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/). Versionamento [SemVer](https://semver.org/lang/pt-BR/).
 
+## [1.18.0] — 2026-08-20
+
+### Adicionado: o assistente leva até o ar
+
+`npm run setup` agora pergunta **onde** você quer rodar antes de qualquer outra coisa. No PC, escreve o `config.json` e oferece subir o servidor. Na Cloudflare, conduz o caminho inteiro:
+
+1. checa se existe sessão; se não, explica que a conta é gratuita, abre a página de cadastro e depois roda o `wrangler login`;
+2. cria a base D1 ou reaproveita a que já existe;
+3. escreve os quatro `wrangler*.jsonc` com nome e `database_id` no lugar;
+4. cria as tabelas e sincroniza a configuração;
+5. pergunta a senha do dashboard (sugere uma), publica e grava a senha logo depois do primeiro worker subir, para não existir janela com o dashboard aberto;
+6. pergunta se você quer notificações, ensina onde achar o webhook do Discord e grava o segredo na análise e no vigia.
+
+No fim imprime a URL e a senha. Nada de copiar comando de documentação.
+
+Uma trava importante: se o projeto já tem workers publicados, o assistente sugere o nome atual e **não renomeia nada** sem você pedir. Nome de worker é endereço, e trocar criaria um conjunto novo com o antigo ainda coletando na mesma base.
+
+### Mudado: README de 142 para 58 linhas
+
+Ficou o que responde "isso serve para mim e o que preciso ter": descrição em um parágrafo, **tabela de requisitos mínimos** (Node 18+, sistema, disco, rede, conta Cloudflare opcional), instalação em um comando, o que o projeto faz em sete linhas e o índice da documentação. A tabela de configuração inteira virou `docs/configuracao.md`, e as rotas e o feed viraram `docs/api.md`.
+
 ## [1.17.0] — 2026-08-20
 
 ### Adicionado: assistente de configuração

@@ -1,6 +1,6 @@
 {
   "name": "ro-market-tracker",
-  "version": "1.17.0",
+  "version": "1.18.0",
   "description": "Terminal de mercado + insights automáticos para um item de shop-search em ro.gnjoylatam.com",
   "license": "MIT",
   "private": true,
