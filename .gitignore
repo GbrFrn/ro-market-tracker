@@ -1,0 +1,26 @@
+# Configuração REAL do seu deploy (copie de config.example.json).
+# Contém o nome das suas lojas, webhook do Discord e cookie — nunca versione.
+config.json
+
+# Configs de deploy do Cloudflare (copie de wrangler.example.jsonc): trazem o
+# id da sua base D1 e o CONFIG_JSON gerado por `npm run config:sync`.
+wrangler.jsonc
+wrangler.*.jsonc
+!wrangler.example.jsonc
+!wrangler.*.example.jsonc
+
+# Dados coletados e artefatos gerados
+data/
+reports/
+*.log
+*.err
+
+# SQL gerado pelos scripts de migração/backfill (regenerável, contém seus dados)
+cloud/.*.sql
+
+# Estado local do wrangler (inclui o id da sua conta Cloudflare)
+.wrangler/
+
+# Node
+node_modules/
+npm-debug.log*

@@ -1,0 +1,29 @@
+// Runtime de nuvem — worker de ANÁLISE.
+// Consome o snap da coleta: deltas, vendas, intel, advice, Discord, state.
+// Pode morrer sem parar a coleta; ver cloud/src/analyze.mjs. Deploy:
+//   npx wrangler deploy -c wrangler.brain.jsonc
+// Segredo necessário (notificações):
+//   npx wrangler secret put DISCORD_WEBHOOK -c wrangler.brain.jsonc
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "market-tracker-brain",
+  "main": "cloud/src/brain-worker.mjs",
+  "compatibility_date": "2026-08-14",
+  "compatibility_flags": ["nodejs_compat"],
+
+  // minutos ÍMPARES: analisa o snap coletado 1 min antes, no minuto par
+  "triggers": { "crons": ["1-59/2 * * * *"] },
+
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "market-tracker",
+      "database_id": "<id da sua base D1>"
+    }
+  ],
+
+  // gerado por `npm run config:sync` — idêntico nos quatro workers
+  "vars": { "CONFIG_JSON": "{}" },
+
+  "observability": { "enabled": true, "logs": { "head_sampling_rate": 1 } }
+}

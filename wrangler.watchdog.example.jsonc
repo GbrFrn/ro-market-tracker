@@ -1,0 +1,25 @@
+// Runtime de nuvem — worker VIGIA.
+// Independente de propósito: sobrevive a um deploy quebrado dos outros três.
+// Vigia o heartbeat da coleta, o da análise e o próprio D1; alerta no Discord.
+// Do CONFIG_JSON lê apenas appName/timeZone (mensagens). Deploy:
+//   npx wrangler deploy -c wrangler.watchdog.jsonc
+// Segredo necessário (alertas):
+//   npx wrangler secret put DISCORD_WEBHOOK -c wrangler.watchdog.jsonc
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "market-tracker-watchdog",
+  "main": "cloud/src/watchdog-worker.mjs",
+  "compatibility_date": "2026-08-14",
+
+  "triggers": { "crons": ["5,15,25,35,45,55 * * * *"] },
+
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "market-tracker",
+      "database_id": "<id da sua base D1>"
+    }
+  ],
+
+  "observability": { "enabled": true, "logs": { "head_sampling_rate": 1 } }
+}

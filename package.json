@@ -1,0 +1,22 @@
+{
+  "name": "ro-market-tracker",
+  "version": "1.15.0",
+  "description": "Terminal de mercado + insights automáticos para um item de shop-search em ro.gnjoylatam.com",
+  "license": "MIT",
+  "private": true,
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js",
+    "test": "node --test test/engine.test.mjs test/worker.test.mjs test/pipeline.test.mjs",
+    "config:sync": "node scripts/sync-config.mjs",
+    "config:check": "node scripts/sync-config.mjs --check",
+    "deploy": "npm run config:sync && npx wrangler deploy",
+    "deploy:collector": "npm run config:sync && npx wrangler deploy -c wrangler.collector.jsonc",
+    "deploy:brain": "npm run config:sync && npx wrangler deploy -c wrangler.brain.jsonc",
+    "deploy:watchdog": "npm run config:sync && npx wrangler deploy -c wrangler.watchdog.jsonc",
+    "deploy:all": "npm run config:sync && npx wrangler deploy && npx wrangler deploy -c wrangler.collector.jsonc && npx wrangler deploy -c wrangler.brain.jsonc && npx wrangler deploy -c wrangler.watchdog.jsonc"
+  },
+  "engines": {
+    "node": ">=18"
+  }
+}

@@ -1,0 +1,34 @@
+// Runtime de nuvem — worker de COLETA.
+// Só coleta: fontes → posicionamento → history/snap/beat. CPU pequena e
+// limitada por construção; ver cloud/src/collect.mjs. Deploy:
+//   npx wrangler deploy -c wrangler.collector.jsonc
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "market-tracker-collector",
+  "main": "cloud/src/collector-worker.mjs",
+  "compatibility_date": "2026-08-14",
+  "compatibility_flags": ["nodejs_compat"],
+
+  // TRÊS fatias, UM fetch por invocação (10 ms de CPU no plano free; cada
+  // fetch+parse custa ~4-5 ms — duas fatias com 2 fetches já flertavam com o teto):
+  //   */2    (pares)      fatia VENDA  — frente do livro + beat
+  //   1-59/4 (1,5,9,...)  fatia MARKET — agregado do site (ΔmVol) + beatB
+  //   3-59/4 (3,7,11,...) fatia AUX    — série diária OU cauda do livro + beatB
+  // O worker de análise roda nos ímpares, 1 min após cada fatia VENDA.
+  // Orçamento de crons do plano free (5/conta): coleta 3 + análise 1 + vigia 1
+  // = 5 — CHEIO; um cron novo exige consolidar fatias.
+  "triggers": { "crons": ["*/2 * * * *", "1-59/4 * * * *", "3-59/4 * * * *"] },
+
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "market-tracker",
+      "database_id": "<id da sua base D1>"
+    }
+  ],
+
+  // gerado por `npm run config:sync` — idêntico nos quatro workers
+  "vars": { "CONFIG_JSON": "{}" },
+
+  "observability": { "enabled": true, "logs": { "head_sampling_rate": 1 } }
+}

@@ -1,0 +1,43 @@
+// Runtime de nuvem — worker DASHBOARD (senha + APIs + estáticos).
+//
+// Copie os quatro exemplos e edite `name` e `database_id` (o resto funciona
+// como está):
+//   cp wrangler.example.jsonc           wrangler.jsonc
+//   cp wrangler.collector.example.jsonc wrangler.collector.jsonc
+//   cp wrangler.brain.example.jsonc     wrangler.brain.jsonc
+//   cp wrangler.watchdog.example.jsonc  wrangler.watchdog.jsonc
+//
+// O campo `vars.CONFIG_JSON` é GERADO a partir do seu config.json:
+//   npm run config:sync
+// Nunca edite CONFIG_JSON à mão — são quatro cópias e elas precisam ser
+// idênticas. Segredos (DISCORD_WEBHOOK, DASH_TOKEN) vão por
+// `wrangler secret put`, NUNCA neste arquivo. Passo a passo em cloud/DEPLOY.md.
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "market-tracker",
+  "main": "cloud/src/index.mjs",
+  "compatibility_date": "2026-08-14",
+  "compatibility_flags": ["nodejs_compat"],
+
+  // dashboard: os MESMOS estáticos do runtime local (public/).
+  // run_worker_first: TODA requisição passa pelo worker (portão de senha) e os
+  // estáticos são servidos via binding ASSETS depois da autenticação.
+  "assets": { "directory": "./public", "binding": "ASSETS", "run_worker_first": true },
+
+  // SEM cron: coleta, análise e vigia moram nos outros três workers. O array
+  // VAZIO é proposital — remove explicitamente crons antigos no deploy.
+  "triggers": { "crons": [] },
+
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "market-tracker",
+      "database_id": "<id da sua base D1: npx wrangler d1 create market-tracker>"
+    }
+  ],
+
+  // gerado por `npm run config:sync` (config.json sem os campos locais/segredos)
+  "vars": { "CONFIG_JSON": "{}" },
+
+  "observability": { "enabled": true, "logs": { "head_sampling_rate": 1 } }
+}

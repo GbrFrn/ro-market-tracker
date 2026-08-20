@@ -1,0 +1,4 @@
+# Fim de linha normalizado: o repositório é LF, o checkout é nativo.
+* text=auto eol=lf
+*.webp binary
+*.png binary

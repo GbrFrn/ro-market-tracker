@@ -1,0 +1,134 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <meta name="theme-color" content="#0d0d0d" />
+  <!-- título, ticker e nome do item são preenchidos pelo app.js a partir do
+       config (/api/state): nenhum nome próprio mora no HTML. -->
+  <title>Market Tracker</title>
+  <link rel="icon" type="image/svg+xml" href="/icon.svg" />
+  <link rel="apple-touch-icon" href="/icon.svg" />
+  <link rel="stylesheet" href="/styles.css?v=1100" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <img class="brandIcon" src="/icon.svg" alt="" width="26" height="26" />
+      <span class="dot" aria-hidden="true"></span>
+      <div style="min-width:0">
+        <div class="ticker" id="ticker">—</div>
+        <div class="sub" id="itemName">carregando…</div>
+      </div>
+    </div>
+    <div class="controls">
+      <div class="seg" id="serverSeg"></div>
+      <button id="refreshBtn" class="btn" title="Forçar coleta agora">Atualizar</button>
+      <button id="notifBtn" class="btn" title="Notificações do navegador quando sua loja vender">Notificar</button>
+      <button id="restockBtn" class="btn" title="Pausar suas métricas enquanto repõe o estoque">📦 Repor</button>
+    </div>
+    <div class="clock">
+      <div class="lbl">Última coleta</div>
+      <div id="updatedAt" class="val num">—</div>
+    </div>
+  </header>
+
+  <div id="statusBar" class="statusbar num" hidden></div>
+
+  <main>
+    <section class="kpis" id="kpis" aria-label="Indicadores"></section>
+
+    <div class="layout">
+      <div class="colA">
+        <section class="panel chartPanel">
+          <div class="panel-h">
+            <span>Histórico de preço</span>
+            <span class="ctlRow" id="histCtl"></span>
+          </div>
+          <div class="chartsub">Cada ponto é um ciclo de coleta (~90s). Toque ou passe o cursor para os valores; a legenda liga e desliga séries.</div>
+          <canvas id="chart" height="280"></canvas>
+          <div class="paneLbl" id="qLbl">Fila à sua frente (un.)</div>
+          <canvas id="chartQ" height="100"></canvas>
+          <div class="panel-h sub2">
+            <span>Volume diário</span>
+            <span class="ctlRow" id="volCtl"></span>
+          </div>
+          <div class="chartsub">Unidades <b>efetivamente vendidas</b> por dia no servidor (série oficial, ~30 min de atraso). Barra vazada = dia em andamento; preço do dia no tooltip.</div>
+          <canvas id="volChart" height="180"></canvas>
+        </section>
+
+        <section class="panel">
+          <div class="panel-h">
+            <span id="bookTitle">Livro de ofertas</span>
+            <span class="muted num" id="bookMeta"></span>
+          </div>
+          <div class="scroll"><table class="book" id="book"></table></div>
+        </section>
+
+        <section class="panel cv">
+          <div class="panel-h">
+            <span id="compTitle">Concorrentes</span>
+            <span class="muted num" id="compMeta"></span>
+          </div>
+          <div class="chartsub">Memória de longo prazo por <b>vendedor</b> (listagens vêm e vão; a pessoa fica). Sumiços são conciliados com o volume do servidor; regras explícitas nos tooltips.</div>
+          <div class="scrollwrap"><div class="scroll"><table class="book" id="compTable"></table></div></div>
+        </section>
+
+        <section class="panel cv">
+          <div class="panel-h">
+            <span>Feed de eventos</span>
+            <span class="ctlRow" id="newsCtl"></span>
+          </div>
+          <div id="newsFeed" class="newsfeed"></div>
+        </section>
+      </div>
+
+      <div class="colB">
+        <section class="panel actionPanel">
+          <div class="panel-h"><span>⚡ Ação agora</span><span id="adviceRule" class="muted num"></span></div>
+          <div id="advice"></div>
+        </section>
+
+        <section class="panel">
+          <div class="panel-h"><span>Sua posição</span><span id="headline" class="badge num">—</span></div>
+          <div id="insights" class="insights"></div>
+        </section>
+
+        <section class="panel">
+          <div class="panel-h"><span>Vendas detectadas</span><span class="muted num" id="salesMeta"></span></div>
+          <div id="sales" class="sales"></div>
+        </section>
+
+        <section class="panel">
+          <div class="panel-h"><span>Preço × velocidade de saída</span></div>
+          <div class="scroll"><table class="ladder" id="ladder"></table></div>
+        </section>
+
+        <section class="panel">
+          <div class="panel-h">
+            <span>Farm &amp; faturamento</span>
+            <span class="muted num" id="farmSrc"></span>
+          </div>
+          <div class="farmRow">
+            <label class="farmInput" title="Quantos Frutos seu personagem farma por hora de jogo ativo">Farm
+              <input id="farmRate" type="number" min="0" step="1" inputmode="numeric"> un./h
+            </label>
+            <label class="farmInput" title="Quantas horas por dia você fica farmando com a venda aberta">
+              <input id="farmHours" type="number" min="0" max="24" step="0.5" inputmode="decimal"> h/dia
+            </label>
+            <div id="farmStats" class="farmStats"></div>
+          </div>
+          <div id="farmVerdict"></div>
+          <div class="chartsub" id="farmModel"></div>
+        </section>
+      </div>
+    </div>
+  </main>
+
+  <footer class="foot num">
+    <span id="foot">Dados públicos de ro.gnjoylatam.com · fallback: paramercado.com.br · coleta educada · uso pessoal</span>
+  </footer>
+
+  <script src="/app.js?v=1100"></script>
+</body>
+</html>
