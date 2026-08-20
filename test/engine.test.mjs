@@ -403,3 +403,25 @@ test('appIdentity: marca e ticker saem do config, com default derivado do item',
   assert.equal(E.appIdentity({ itemName: 'Elunium', ticker: 'elu' }).ticker, 'ELU', 'config manda');
   assert.equal(E.appIdentity(null).name, 'Market Tracker', 'sem config, nome neutro (nunca o item de alguém)');
 });
+
+// Bug real, achado no modo demo: uma faixa com horas medidas e ZERO vendas
+// (madrugada liderando sem comprador) zerava o teto e, pela isotônica,
+// arrastava todas as faixas mais fundas para zero. O KPI dizia "não escoa"
+// mesmo com vazão de calendário positiva.
+test('faixa sem nenhuma venda não zera as outras (ausência de amostra ≠ vazão zero)', () => {
+  const STEP = 2 * 60000, N = 12 * 60 / 2;
+  const t0 = Date.now() - (N + 1) * STEP;
+  const rows = [], sales = [];
+  for (let i = 0; i <= N; i++) {
+    // primeira metade liderando (e sem vender nada), segunda metade com fila
+    rows.push({ t: t0 + i * STEP, yourPrice: 24000, yourUnitsAhead: i < N / 2 ? 0 : 150 });
+  }
+  for (let i = N / 2 + 1; i < N; i += 12) sales.push({ t: t0 + i * STEP + 60e3, units: 30, price: 24000 });
+  const m = E.measureRates(rows, sales, Date.now());
+  assert.ok(m.throughput.effPerDay > 0, 'a vazão de calendário existe');
+  const rates = m.throughput.bands.map((b) => b.perDay);
+  assert.ok(rates.every((r) => r > 0), `nenhuma faixa pode ficar em zero por falta de amostra (veio ${rates.join(', ')})`);
+  // e a projeção continua respondendo em vez de dizer "não escoa"
+  const proj = E.projectClearance({ q0: 150, myQty: 300, bands: m.throughput.bands, rateRegime: m.throughput.effPerDay });
+  assert.ok(proj.days > 0 && !proj.never, 'com vazão medida positiva o estoque escoa');
+});

@@ -7,6 +7,11 @@
 
 Monitora um item do *shop search* do Ragnarok Online LATAM (`ro.gnjoylatam.com`) e diz se você está precificado para vender rápido ou para vender caro. A conta que ele faz não é a do mercado, é a sua: quanto você escoa por dia em cada profundidade de fila, quantas lojas entram na sua frente por hora e quantas horas faltam para o seu estoque acabar.
 
+
+![Painel do tracker em modo demo](docs/img/dashboard.png)
+
+<sub>Modo demo (`npm run demo`): mercado fictício, sem rede e sem tocar na sua configuração.</sub>
+
 ## Requisitos
 
 | | |

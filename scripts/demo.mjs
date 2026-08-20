@@ -49,36 +49,61 @@ function livro() {
   return rows;
 }
 
-// Histórico de 3 dias em passos de 2 min, com a fila oscilando e o preço andando.
+// Histórico de 3 dias em passos de 2 min. O mercado precisa se MEXER: preço
+// médio com deriva, frente do livro em guerra de corte, seu preço em degraus e
+// fila que às vezes zera (senão o duty cycle fica em 0% e o gráfico vira reta).
 function historico(now) {
   const rows = [];
-  let mVol = 118000;
-  for (let t = now - 3 * 864e5; t <= now; t += 2 * 60000) {
+  let mVol = 118000, avg = 47200, frente = 45800;
+  const inicio = now - 3 * 864e5;
+  for (let t = inicio; t <= now; t += 2 * 60000) {
     const h = new Date(t).getUTCHours();
     const pico = h >= 19 && h <= 23 ? 2.2 : h < 8 ? 0.3 : 1;
     mVol += Math.round(rnd() * 6 * pico);
-    const fila = Math.max(0, Math.round(120 + Math.sin(t / 5e6) * 90 + (rnd() - 0.5) * 60));
+    // média praticada deriva devagar; a frente do livro briga por 1z e às vezes
+    // leva um dump que puxa tudo para baixo
+    avg += (rnd() - 0.5) * 90;
+    frente += (rnd() - 0.5) * 260;
+    if (rnd() < 0.004) frente -= entre(900, 2600);
+    if (rnd() < 0.006) frente += entre(600, 1800);
+    frente = Math.min(Math.max(frente, avg - 5200), avg + 900);
+    // seu preço em degraus: três reprecificações ao longo dos 3 dias
+    const dia = (t - inicio) / 864e5;
+    const meu = dia < 1.1 ? 47900 : dia < 2.2 ? 46500 : 45900;
+    // fila com regime: períodos com fila cheia e janelas em que você lidera
+    const onda = Math.sin(t / 4.1e6) + 0.6 * Math.sin(t / 1.3e6);
+    const fila = Math.max(0, Math.round(90 + onda * 95 + (rnd() - 0.5) * 45));
     rows.push({
       t, server: 'ASGARD', side: 'VENDA', src: 'oficial',
-      mMin: 38990, mAvg: 46800, mMax: 61000, mVol,
-      best: 44900, bestComp: 45400, yourPrice: 46500, yourRank: fila === 0 ? 1 : 4,
+      mMin: 38990, mAvg: Math.round(avg), mMax: 61000, mVol,
+      best: Math.round(Math.min(frente, meu)), bestComp: Math.round(frente),
+      yourPrice: meu, yourRank: fila === 0 ? 1 : 2 + Math.round(fila / 60),
       yourUnitsAhead: fila, yourQty: 240,
     });
   }
   return rows;
 }
 
-function vendas(now) {
+// Vendas conduzidas pela POSIÇÃO: liderando sai rápido, atrás da fila sai
+// devagar. É o efeito que o tracker existe para medir, então o demo precisa
+// mostrá-lo em vez de espalhar vendas ao acaso.
+function vendas(hist) {
+  const porDia = (q) => (q === 0 ? 2600 : q <= 100 ? 620 : q <= 300 ? 210 : 90);
   const out = [];
-  for (let i = 0; i < 14; i++) {
-    const units = entre(6, 60);
+  let acc = 0;
+  for (let i = 1; i < hist.length; i++) {
+    const r = hist[i - 1], dt = hist[i].t - r.t;
+    acc += (porDia(r.yourUnitsAhead) * dt) / 864e5;
+    if (acc < 12) continue;
+    const units = Math.round(acc);
+    acc = 0;
     out.push({
-      t: now - entre(1, 70) * 3600e3, server: 'ASGARD', side: 'VENDA', units, price: 46500,
+      t: hist[i].t + 60000, server: 'ASGARD', side: 'VENDA', units, price: r.yourPrice,
       store: 'Bazar do Norte', pending: false,
-      text: `"Bazar do Norte" vendeu ${units} un. a 46.500z (${(units * 46500).toLocaleString('pt-BR')}z)`,
+      text: `"Bazar do Norte" vendeu ${units} un. a ${r.yourPrice.toLocaleString('pt-BR')}z (${(units * r.yourPrice).toLocaleString('pt-BR')}z)`,
     });
   }
-  return out.sort((a, b) => b.t - a.t);
+  return out.reverse();
 }
 
 function fluxo(now) {
@@ -94,7 +119,7 @@ fs.mkdirSync(DIR, { recursive: true });
 fs.writeFileSync(CONFIG_PATH, JSON.stringify(CFG, null, 2));
 
 const hist = historico(now);
-const salesLog = vendas(now);
+const salesLog = vendas(hist);
 const measured = E.measureRates(hist, salesLog, now);
 measured.flow = E.flowCurve(fluxo(now), { now });
 const rate = { perDay: 2450, basis: 'modal' };
