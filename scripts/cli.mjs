@@ -1,6 +1,10 @@
 // Peças compartilhadas pelos assistentes: cores, perguntas, execução de
 // comandos e abertura de link no navegador.
 import { execFileSync, spawnSync } from 'node:child_process';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 
 export const bold = (s) => `\x1b[1m${s}\x1b[0m`;
 export const dim = (s) => `\x1b[2m${s}\x1b[0m`;
@@ -11,20 +15,22 @@ export const err = (s) => `\x1b[31m${s}\x1b[0m`;
 export const askWith = (rl) => async (q, def) =>
   ((await rl.question(`${q}${def ? dim(` [${def}]`) : ''}: `)).trim() || def || '');
 
-export const sim = (r) => /^(s|y|sim|yes)?$/i.test(String(r).trim()) === false ? /^(s|y|sim|yes)/i.test(r) : true;
-
 // wrangler sem shell: argv em array, então aspas e espaços não viram problema
 // em três sistemas operacionais. `input` alimenta o stdin (segredos).
+//
+// Sempre na raiz do projeto: o wrangler procura `wrangler.jsonc` e resolve
+// `-c` e `--file` a partir do diretório atual, então `node caminho/setup.mjs`
+// de qualquer outro lugar deployaria o projeto errado ou nenhum.
 export function wrangler(args, { input, inherit } = {}) {
   const win = process.platform === 'win32';
   const bin = win ? 'cmd.exe' : 'npx';
   const argv = win ? ['/c', 'npx', 'wrangler', ...args] : ['wrangler', ...args];
   if (inherit) {
-    const r = spawnSync(bin, argv, { stdio: 'inherit' });
+    const r = spawnSync(bin, argv, { stdio: 'inherit', cwd: ROOT });
     if (r.status !== 0) throw new Error('wrangler ' + args[0] + ' falhou');
     return '';
   }
-  return execFileSync(bin, argv, { encoding: 'utf8', input, maxBuffer: 64 * 1024 * 1024 });
+  return execFileSync(bin, argv, { encoding: 'utf8', input, cwd: ROOT, maxBuffer: 64 * 1024 * 1024 });
 }
 
 export function openBrowser(url) {

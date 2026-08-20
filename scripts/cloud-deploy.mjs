@@ -56,8 +56,11 @@ const nomePublicado = () => {
 
 function escreveWranglers(base, dbNome, dbId, renomear) {
   for (const w of WORKERS) {
-    const dest = path.join(ROOT, w.file);
-    if (!fs.existsSync(dest)) fs.copyFileSync(path.join(ROOT, w.example), dest);
+    const dest = path.join(ROOT, w.file), modelo = path.join(ROOT, w.example);
+    if (!fs.existsSync(dest)) {
+      if (!fs.existsSync(modelo)) throw new Error(`falta ${w.example}; baixe o projeto de novo`);
+      fs.copyFileSync(modelo, dest);
+    }
     let src = fs.readFileSync(dest, 'utf8')
       .replace(/("database_name"\s*:\s*)"[^"]*"/, `$1"${dbNome}"`)
       .replace(/("database_id"\s*:\s*)"[^"]*"/, `$1"${dbId}"`);
@@ -104,7 +107,7 @@ export async function cloudSetup(cfg, ask) {
 
   console.log(`${bold('3/6')} Criando as tabelas...`);
   try { wrangler(['d1', 'execute', dbNome, '--remote', '--file', 'cloud/schema.sql']); console.log(ok('      esquema aplicado')); }
-  catch (e) { console.log(warn('      falhou; rode depois: npx wrangler d1 execute ' + dbNome + ' --remote --file cloud/schema.sql')); }
+  catch { console.log(warn('      falhou; rode depois: npx wrangler d1 execute ' + dbNome + ' --remote --file cloud/schema.sql')); }
 
   execFileSync(process.execPath, [path.join(ROOT, 'scripts', 'sync-config.mjs')], { stdio: 'ignore' });
   console.log(ok('      configuração sincronizada nos quatro workers'));
@@ -128,7 +131,10 @@ export async function cloudSetup(cfg, ask) {
   if (/^s/i.test(quer)) {
     console.log(dim('      No Discord: Configurações do servidor > Integrações > Webhooks > Novo webhook > Copiar URL.'));
     const hook = await ask('      Cole a URL do webhook (Enter para pular)', '');
-    if (/^https:\/\/discord/.test(hook)) {
+    if (hook && !/^https:\/\/discord(app)?\.com\/api\/webhooks\//.test(hook)) {
+      console.log(warn('      isso não parece a URL de um webhook do Discord; pulando.'));
+      console.log(dim('      Depois: npx wrangler secret put DISCORD_WEBHOOK -c wrangler.brain.jsonc'));
+    } else if (hook) {
       for (const f of ['wrangler.brain.jsonc', 'wrangler.watchdog.jsonc']) {
         try { gravaSegredo('DISCORD_WEBHOOK', hook, f); } catch { console.log(warn(`      falhou em ${f}`)); }
       }

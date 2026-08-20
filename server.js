@@ -18,9 +18,20 @@ const { spawn } = require('child_process');
 const E = require('./lib/engine');
 
 const ROOT = __dirname;
+// Duas paradas antes de qualquer coisa: no Node 16 o erro seria "fetch is not
+// defined" no meio da primeira coleta, e sem config.json seria um ENOENT cru.
+if (Number(process.versions.node.split('.')[0]) < 18) {
+  console.error(`Este projeto precisa do Node 18 ou superior (o seu é ${process.version}). https://nodejs.org`);
+  process.exit(1);
+}
 // MT_CONFIG e MT_DATA_DIR existem para o modo demo (scripts/demo.mjs) rodar
 // sem encostar na sua configuração nem nos seus dados.
-const CONFIG = JSON.parse(fs.readFileSync(process.env.MT_CONFIG || path.join(ROOT, 'config.json'), 'utf8'));
+const CONFIG_PATH = process.env.MT_CONFIG || path.join(ROOT, 'config.json');
+if (!fs.existsSync(CONFIG_PATH)) {
+  console.error('Falta o config.json. Rode:  npm run setup');
+  process.exit(1);
+}
+const CONFIG = JSON.parse(fs.readFileSync(CONFIG_PATH, 'utf8'));
 const DATA_DIR = process.env.MT_DATA_DIR || path.join(ROOT, 'data');
 const HISTORY_FILE = path.join(DATA_DIR, 'history.jsonl');
 const LATEST_FILE = path.join(DATA_DIR, 'latest.json');
@@ -760,6 +771,11 @@ const server = http.createServer((req, res) => {
   });
 });
 
+server.on('error', (e) => {
+  if (e.code !== 'EADDRINUSE') throw e;
+  console.error(`A porta ${CONFIG.port} já está ocupada (outro tracker rodando?). Troque "port" no config.json ou feche o outro.`);
+  process.exit(1);
+});
 server.listen(CONFIG.port, CONFIG.host, () => {
   log(`${IDENT.name} — item ${CONFIG.itemId} (${CONFIG.itemName})`);
   log(`Dashboard:  http://${CONFIG.host}:${CONFIG.port}`);

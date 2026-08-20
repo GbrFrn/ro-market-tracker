@@ -17,6 +17,11 @@ import E from '../lib/engine.js';
 import { bold, dim, ok, warn, askWith } from './cli.mjs';
 import { cloudSetup } from './cloud-deploy.mjs';
 
+if (Number(process.versions.node.split('.')[0]) < 18) {
+  console.error(`Este projeto precisa do Node 18 ou superior (o seu é ${process.version}). https://nodejs.org`);
+  process.exit(1);
+}
+
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 const CONFIG = path.join(ROOT, 'config.json');
 const EXAMPLE = path.join(ROOT, 'config.example.json');
@@ -51,6 +56,9 @@ const buscaLivro = (server, termo) =>
   rsc(`${BASE}/trading?${new URLSearchParams({ storeType: 'BUY', serverType: server, searchWord: termo, sortType: 'LOW_PRICE', view: 'list' })}`).then((p) => p.list || []);
 
 async function porFlags(f) {
+  for (const k of ['server', 'item', 'shop']) {
+    if (f[k] === 'true') throw new Error(`--${k} precisa de um valor: --${k} "..."`);
+  }
   const server = String(f.server).toUpperCase();
   const cfg = JSON.parse(fs.readFileSync(EXAMPLE, 'utf8'));
   let item;
@@ -67,6 +75,7 @@ async function porFlags(f) {
   cfg.itemName = item.itemName;
   cfg.searchWord = f['search-word'] || item.itemName;
   cfg.shopNameMatch = String(f.shop).toUpperCase();
+  if (cfg.shopNameMatch.length < 3) throw new Error('--shop precisa de ao menos 3 letras: trecho curto casa com a loja de estranhos');
   cfg.appName = f.name || `${item.itemName} Tracker`;
   cfg.timeZone = f.tz || Intl.DateTimeFormat().resolvedOptions().timeZone || 'America/Sao_Paulo';
   cfg.farmPerHour = Number(f.farm) || 0;
@@ -78,9 +87,19 @@ async function perguntas(ask) {
 
   console.log(`  ${bold('1)')} No meu PC        ${dim('roda enquanto o terminal estiver aberto')}`);
   console.log(`  ${bold('2)')} Na Cloudflare    ${dim('24/7, de graça, dashboard com senha')}\n`);
-  const nuvem = (await ask('Onde você quer rodar?', '1')) === '2';
+  let nuvem = null;
+  while (nuvem === null) {
+    const r = (await ask('Onde você quer rodar?', '1')).toLowerCase();
+    if (/^(1|pc|local)/.test(r)) nuvem = false;
+    else if (/^(2|nuvem|cloud)/.test(r)) nuvem = true;
+    else console.log(warn('      responda 1 ou 2.'));
+  }
 
-  const server = (await ask(`\n${bold('1/5')} Servidor ${dim('(' + SERVERS.join(', ') + ')')}`, SERVERS[0])).toUpperCase();
+  let server = '';
+  while (!SERVERS.includes(server)) {
+    server = (await ask(`\n${bold('1/5')} Servidor ${dim('(' + SERVERS.join(', ') + ')')}`, SERVERS[0])).toUpperCase();
+    if (!SERVERS.includes(server)) console.log(warn(`      servidor desconhecido; use ${SERVERS.join(' ou ')}.`));
+  }
   cfg.servers = [server];
 
   let item = null;
@@ -92,8 +111,18 @@ async function perguntas(ask) {
     console.log('');
     rows.slice(0, 9).forEach((r, i) => console.log(
       `      ${bold(String(i + 1))}) ${r.itemName.padEnd(30)} ${dim('id ' + String(r.itemId).padEnd(7))} ${nf(r.totalItemCnt).padStart(9)} un.  ${dim('médio ' + nf(r.avgItemPrice) + 'z')}`));
-    const i = Number(await ask('      Escolha o número', '1')) - 1;
-    if (Number.isInteger(i) && rows[i]) item = rows[i];
+    // a lista já custou uma requisição: número inválido re-pergunta o número,
+    // não recomeça a busca
+    const ate = Math.min(rows.length, 9);
+    let voltar = false;
+    while (!item && !voltar) {
+      const r = await ask(`      Escolha o número ${dim('(v = buscar outro termo)')}`, '1');
+      if (/^v/i.test(r)) { voltar = true; break; }
+      const i = Number(r) - 1;
+      if (rows[i] && i < ate) item = rows[i];
+      else console.log(warn(`      escolha entre 1 e ${ate}.`));
+    }
+    if (voltar) console.log('');
   }
   cfg.itemId = item.itemId;
   cfg.itemName = item.itemName;
@@ -104,6 +133,9 @@ async function perguntas(ask) {
   while (!loja) {
     loja = (await ask(`${bold('3/5')} Trecho do nome das SUAS lojas ${dim('(sem acento, maiúsculas)')}`, '')).toUpperCase();
     if (!loja) { console.log(warn('      obrigatório: é assim que o tracker separa as suas vitrines das outras.')); continue; }
+    // trecho curto casa com vitrine de estranho, e aí o tracker passa a
+    // "acompanhar" o estoque dos outros como se fosse seu
+    if (loja.length < 3) { console.log(warn('      curto demais: use ao menos 3 letras do nome da sua loja.')); loja = ''; continue; }
     try {
       const minhas = (await buscaLivro(server, item.itemName)).filter((r) => E.norm(r.storeName).includes(E.norm(loja)));
       if (minhas.length) { console.log(ok(`      achei ${minhas.length}: ${minhas.map((r) => `"${r.storeName}"`).join(', ')}\n`)); break; }
@@ -143,7 +175,15 @@ async function main() {
     const ident = E.appIdentity(r.cfg);
     console.log(ok('config.json escrito ') + dim(`${ident.name} · ${ident.ticker} · ${r.cfg.itemName} (id ${r.cfg.itemId}) · ${r.cfg.servers[0]}`));
 
-    if (r.nuvem) { await cloudSetup(r.cfg, ask); return; }
+    if (r.nuvem) {
+      if (!(await cloudSetup(r.cfg, ask))) {
+        console.log(`
+${warn('Deploy não concluído.')} O config.json ficou salvo; retome com: npm run setup:cloud
+`);
+        process.exitCode = 1;
+      }
+      return;
+    }
 
     console.log(`\n  ${bold('node server.js')}  sobe a coleta e o dashboard em http://127.0.0.1:${r.cfg.port}`);
     console.log(`  ${dim('Quiser 24/7 na nuvem depois:')} npm run setup:cloud\n`);
