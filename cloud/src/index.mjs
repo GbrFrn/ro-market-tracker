@@ -1,5 +1,5 @@
 // Worker do dashboard: portão de senha + APIs + estáticos.
-// Com assets.run_worker_first toda requisição passa por aqui — sem sessão ou
+// Com assets.run_worker_first toda requisição passa por aqui, sem sessão ou
 // token, qualquer rota devolve o login. Segredo: DASH_TOKEN (wrangler secret
 // put); sem ele definido, o dashboard fica aberto.
 import E from '../../lib/engine.js';
@@ -25,7 +25,7 @@ function safeEqual(a, b) {
   return crypto.subtle.timingSafeEqual(ab, bb);
 }
 
-// valor de sessão = HMAC(DASH_TOKEN, rótulo fixo): derivado do segredo, nunca o
+// valor de sessão = HMAC(DASH_TOKEN, rótulo fixo): derivado do segredo. Nunca o
 // segredo em si no cookie; trocar o DASH_TOKEN invalida todas as sessões.
 async function sessionValue(env) {
   const key = await crypto.subtle.importKey('raw', enc.encode(env.DASH_TOKEN), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']);
@@ -116,7 +116,7 @@ export default {
       if (url.pathname === '/api/state') {
         // repassa o blob cru: zero parse+stringify no endpoint mais chamado.
         // EXCETO restockMode: a verdade mora na chave própria (o blob só
-        // atualiza no ciclo, até 2 min depois) — sem esta emenda, o toggle do
+        // atualiza no ciclo, até 2 min depois), sem esta emenda, o toggle do
         // botão parecia morto: o clique gravava e a tela relia o valor velho.
         // Emenda TEXTUAL no fim do JSON: duplicata posterior vence no parse.
         let raw = await kvGetRawText(env.DB, 'state');
@@ -140,7 +140,7 @@ export default {
         // D1 a cada poll). Sempre limitado pela janela `hours`.
         const sinceRaw = parseFloat(url.searchParams.get('since') || '');
         const fromMs = Math.max(Number.isFinite(sinceRaw) && sinceRaw > 0 ? sinceRaw + 1 : 0, Date.now() - hours * 3600e3);
-        // texto JSON montado por concatenação — zero parse/stringify no worker
+        // texto JSON montado por concatenação, zero parse/stringify no worker
         const body = await queryHistoryRawJson(env.DB, server, side, fromMs);
         return new Response(body, { headers: { 'Content-Type': 'application/json; charset=utf-8' } });
       }
@@ -153,11 +153,11 @@ export default {
       if (url.pathname === '/api/briefing') {
         const state = await kvGet(env.DB, 'state', { updatedAt: null, servers: {} });
         // tabela do briefing mostra 20 vendas; totais de vida inteira vêm de
-        // SUM no D1 (sales nunca rotaciona — parsear tudo cresceria p/ sempre)
+        // SUM no D1 (sales nunca rotaciona, parsear tudo cresceria p/ sempre)
         const salesAll = await querySales(env.DB, 50);
         const totals = await salesTotals(env.DB);
         const { locT, locDT } = makeFormatters(cfg);
-        // horários de pico: reusa o cache do brain (≤30 min, chave rates:<s> —
+        // horários de pico: reusa o cache do brain (≤30 min, chave rates:<s>, 
         // era state._ratesCache até a v1.8.4; a leitura aqui ficou para trás e
         // caía SEMPRE no caminho caro); fallback: 1 leitura 7d
         const hourOf = makeHourOf(cfg);
@@ -186,7 +186,7 @@ export default {
       }
       // desfecho do sumiço total confirmado pelo dono (venda × recriação ×
       // renovação). Corrige a linha em `sales` e o blob `state`; o blob pode
-      // perder a corrida com um cron concorrente (raro e inofensivo — a tabela
+      // perder a corrida com um cron concorrente (raro e inofensivo: a tabela
       // é a fonte da verdade do briefing e some do pendente no ciclo seguinte).
       if (url.pathname === '/api/sales/confirm' && req.method === 'POST') {
         let bodyIn = {};
@@ -227,7 +227,7 @@ export default {
         return json({ ok: true, restockMode: mode });
       }
       if (url.pathname === '/api/refresh') {
-        // dispara uma coleta imediata da fatia VENDA (frente do livro — o que
+        // dispara uma coleta imediata da fatia VENDA (frente do livro: o que
         // se quer ver fresco; um fetch cabe nos 10ms de CPU desta invocação, o
         // ciclo completo não). Agregado/mercado tem fatia própria no cron
         // (≤4 min). A análise (state/alertas) vem no próximo minuto ímpar.

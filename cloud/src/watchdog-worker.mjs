@@ -16,7 +16,7 @@ let lastD1AlertMem = 0; // melhor esforço (isolate-warm): D1 caído não guarda
 let hookMem;            // webhook cacheado no isolate (p/ alertar mesmo com D1 fora)
 
 // Config é OPCIONAL aqui de propósito: o vigia precisa alertar mesmo que o
-// CONFIG_JSON esteja ausente ou corrompido — é justamente quando os outros
+// CONFIG_JSON esteja ausente ou corrompido, é justamente quando os outros
 // workers quebram. Daí só saem a marca e o fuso das mensagens.
 const brand = (env) => { try { return JSON.parse(env.CONFIG_JSON || '{}'); } catch { return {}; } };
 const appName = (env) => String(brand(env).appName || 'Market Tracker');

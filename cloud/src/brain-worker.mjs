@@ -1,4 +1,4 @@
-// Worker worker de análise — SÓ a análise (cron 1-59/2, minutos ímpares).
+// Worker worker de análise, SÓ a análise (cron 1-59/2, minutos ímpares).
 // Ver analyze.mjs para o racional. Deploy: wrangler.brain.jsonc.
 import { analyzeCycle } from './analyze.mjs';
 

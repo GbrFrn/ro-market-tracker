@@ -1,6 +1,6 @@
 // Ponte mínima com o D1 pela CLI do wrangler, compartilhada pelos scripts de
 // manutenção. O nome do banco NÃO é hardcoded: sai do env `D1_DATABASE` ou do
-// próprio wrangler.jsonc — o mesmo lugar que o deploy usa, então não há como
+// próprio wrangler.jsonc: o mesmo lugar que o deploy usa, então não há como
 // um script apontar para um banco e o worker para outro.
 import { execFileSync } from 'node:child_process';
 import fs from 'node:fs';

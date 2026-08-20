@@ -20,7 +20,7 @@ export function makeFormatters(cfg) {
 }
 
 // Hora local SEM Intl por linha: mede o offset do fuso UMA vez (o Intl.format
-// por linha do histórico custava milissegundos de CPU por ciclo — parte do
+// por linha do histórico custava milissegundos de CPU por ciclo, parte do
 // estouro de 15/08/2026) e o resto vira aritmética. Offset fixo dentro do
 // ciclo é seguro: America/Sao_Paulo não tem horário de verão desde 2019.
 export function makeHourOf(cfg) {
@@ -33,7 +33,7 @@ export function makeHourOf(cfg) {
   return (ts) => Math.floor((ts / 60000 + offMin) / 60) % 24;
 }
 
-// Offset do fuso (minutos) medido UMA vez — base de makeHourOf e makeDayOf.
+// Offset do fuso (minutos) medido UMA vez, base de makeHourOf e makeDayOf.
 function tzOffsetMin(cfg) {
   const tz = cfg.timeZone || 'America/Sao_Paulo';
   const now = Date.now();
@@ -134,7 +134,7 @@ export function makePoliteFetch({ cfg, cooldownEntries, pushNews, locT }) {
 
 // Webhook do Discord: secret do worker (env) VENCE; sem ele, cai no kv
 // `config:discordWebhook` (sincronizado pelo worker principal via /api/refresh
-// — o segredo nunca trafega por HTTP). Cache no isolate: 1 leitura por warm-up.
+//: o segredo nunca trafega por HTTP). Cache no isolate: 1 leitura por warm-up.
 let cachedWebhook;
 export async function getWebhook(env, db) {
   if (env.DISCORD_WEBHOOK) return env.DISCORD_WEBHOOK;
@@ -146,7 +146,7 @@ export async function getWebhook(env, db) {
   return cachedWebhook;
 }
 
-// Envio Discord com timeout — melhor esforço, nunca derruba o ciclo.
+// Envio Discord com timeout, melhor esforço. Nunca derruba o ciclo.
 export async function discordSend(env, db, content, log) {
   const hook = await getWebhook(env, db);
   if (!hook) return;

@@ -28,7 +28,7 @@ export async function analyzeCycle(env) {
   const { nf, z } = E;
 
   // TODAS as chaves do tick numa ÚNICA ida ao D1: cada roundtrip da binding
-  // custa CPU do isolate (~0,3-1 ms) e o brain fazia ~10 leituras soltas —
+  // custa CPU do isolate (~0,3-1 ms) e o brain fazia ~10 leituras soltas, 
   // a mesma gordura que o coletor cortou na v1.11.0 (kvGetMany).
   const kvKeys = ['lock:brain', 'snap', 'state', 'lastCycleOk', 'intel:pending', 'restockMode', 'lastRotate', 'notify'];
   for (const srvName of cfg.servers) kvKeys.push('rates:' + srvName, 'volHours:' + srvName, 'flow:' + srvName);
@@ -43,7 +43,7 @@ export async function analyzeCycle(env) {
     const snap = kvs.snap || null;
     const state = kvs.state || { updatedAt: null, servers: {} };
     // heartbeat PRÓPRIO (vigiado pelo watchdog): "o brain rodou", mesmo sem
-    // snap novo — coletor morto não pode virar alerta falso de análise morta
+    // snap novo, coletor morto não pode virar alerta falso de análise morta
     const beatStmt = kvSetStmt(db, 'brainBeat', Date.now());
     if (!snap || !snap.t) { await db.batch([beatStmt]); log('sem snapshot ainda — coletor não rodou'); return 'no-snap'; }
     if (state.snapT && snap.t <= state.snapT) { await db.batch([beatStmt]); log('snapshot já processado — coletor parado?'); return 'no-new-snap'; }
@@ -54,8 +54,8 @@ export async function analyzeCycle(env) {
 
     // ---------- intel PARCIAL: só o elenco deste tick ----------
     // Uma linha kv por vendedor (`intel:s:<key>`); o tick lê apenas quem pode
-    // mudar — livro atual, livro anterior (sumiços), pendências e os fantasmas
-    // "LOJA:<nome>" — mais uma pitada de cards antigos (slow lane) para o 7d
+    // mudar, livro atual, livro anterior (sumiços), pendências e os fantasmas
+    // "LOJA:<nome>", mais uma pitada de cards antigos (slow lane) para o 7d
     // dos ausentes decair. Custo por tick vira função do LIVRO, não da idade.
     const intel = degraded ? null : { sellers: {}, pending: [], dirty: new Set(), removed: new Set() };
     let cardsSlow = [];
@@ -96,7 +96,7 @@ export async function analyzeCycle(env) {
     const dumpForNotify = [];
     const regimeForNotify = [];
     // política de notificação: o que MERECE interromper o dono (identidade,
-    // materialidade, cadência) — o feed do dashboard continua recebendo tudo
+    // materialidade, cadência): o feed do dashboard continua recebendo tudo
     const notifyStore = kvs.notify || {};
     let notifyDirty = false;
     // eventos e notícias do tick vão para buffers e viram POUCOS statements
@@ -200,15 +200,15 @@ export async function analyzeCycle(env) {
       }
 
       // fluxo do livro (chegadas/vida das listagens) em chave própria: é
-      // rastreio INTERNO — fica fora do `state`, que é servido a cada poll do
+      // rastreio INTERNO, fica fora do `state`, que é servido a cada poll do
       // dashboard. Custo por tick = O(livro), como o antigo rastreio de dumps.
       const flowStore = kvs['flow:' + server] || {};
       let flowDirty = false;
 
-      // medições lentas (48h/7d) com cache em chave própria — 1 recálculo máx.
+      // medições lentas (48h/7d) com cache em chave própria, 1 recálculo máx.
       const ratesStore = kvs['rates:' + server] || {};
       // lados que não existem mais (COMPRA, v1.14.0) seguiriam sendo
-      // parseados e reescritos a cada tick — limpa de uma vez
+      // parseados e reescritos a cada tick, limpa de uma vez
       for (const store of [flowStore, ratesStore]) {
         for (const k of Object.keys(store)) {
           if (!E.SIDES.some((sd) => sd.key === k)) { delete store[k]; flowDirty = true; }
@@ -242,7 +242,7 @@ export async function analyzeCycle(env) {
           // FLUXO do livro, tick a tick sobre o livro fresco e mesmo em
           // degradado (é O(livro)): ssi novo = chegada, ssi que some = morte.
           // Alimenta o escoamento (λ e vida por preço, via `rates:`) e a
-          // janela dos dumps — um rastreio, dois consumidores.
+          // janela dos dumps: um rastreio, dois consumidores.
           // livro incompleto SEM a borda fresca (coletor antigo num deploy em
           // andamento) não dá veredito nenhum: pula o tick em vez de matar
           // listagem que só está fora da página buscada
@@ -358,7 +358,7 @@ export async function analyzeCycle(env) {
           }
         } catch (e) { log(`engine ${server}/${side.key}: ${e.message}`); }
       }
-      // v1.14.0: lado COMPRA removido — spread e livro de compra saem do
+      // v1.14.0: lado COMPRA removido, spread e livro de compra saem do
       // estado servido ao dashboard (nada os lia para decidir preço)
       if (srv.COMPRA) delete srv.COMPRA;
       if (srv.spread !== undefined) delete srv.spread;
@@ -425,7 +425,7 @@ export async function analyzeCycle(env) {
     stmts.push(kvSetStmt(db, 'lastCycleOk', Date.now()));
     stmts.push(beatStmt);
     // liberação do lock no batch final: uma ida a menos ao D1 no caminho feliz
-    // (o finally só age se algo estourar antes daqui) — mesmo padrão do coletor
+    // (o finally só age se algo estourar antes daqui), mesmo padrão do coletor
     stmts.push(kvSetStmt(db, 'lock:brain', 0));
     await db.batch(stmts);
     lockReleased = true;
@@ -445,7 +445,7 @@ export async function analyzeCycle(env) {
 
     // rotação ~1×/dia + PODA do elenco (teto estrutural: vistos ≤7d, máx.
     // 150 por recência). Sai do caminho quente: o índice usa json_extract no
-    // SQLite e a poda roda uma vez por dia, não a cada 2 min.
+    // SQLite e a poda roda uma vez por dia. Não a cada 2 min.
     const lastRotate = kvs.lastRotate || 0;
     if (Date.now() - lastRotate > 864e5) {
       await rotate(db, cfg.historyMaxDays || 30);

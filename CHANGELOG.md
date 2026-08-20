@@ -7,6 +7,19 @@
 
 Formato baseado em [Keep a Changelog](https://keepachangelog.com/pt-BR/1.1.0/). Versionamento [SemVer](https://semver.org/lang/pt-BR/).
 
+## [1.17.0] — 2026-08-20
+
+### Adicionado: assistente de configuração
+
+- **`npm run setup`** pergunta cinco coisas e escreve o `config.json`. O item é **buscado no próprio site**: você digita "elunium", ele lista os itens negociados com id, volume e preço médio, e você escolhe pelo número. Ninguém mais precisa caçar `itemId` no DevTools. Depois confere no livro se as suas vitrines aparecem com o `shopNameMatch` informado.
+- **`npm run setup:cloud`** cria a base D1 (ou reaproveita a existente), escreve os quatro `wrangler*.jsonc` a partir dos exemplos com nome e `database_id` no lugar, aplica o esquema e sincroniza a config. Termina imprimindo os dois comandos de segredo e o deploy, sem executá-los por você.
+- Modo sem prompt para reinstalar: `node scripts/setup.mjs --server FREYA --item "Elunium" --shop "MINHA LOJA"`.
+
+### Mudado: texto
+
+- Os travessões saíram da documentação e dos comentários: 124 na doc e 334 no código, trocados por vírgula, dois-pontos ou ponto conforme a frase, com uma segunda passada para desfazer as vírgulas emendando orações independentes. Também saíram construções como "não é X: é Y", "nada de", "de propósito" e "é assim que vira número".
+- README ganhou o caminho novo de instalação (dois comandos) e perdeu o tom de anúncio.
+
 ## [1.16.0] — 2026-08-20
 
 ### Mudado — estrutura: um subsistema por arquivo, comentário só onde ele paga

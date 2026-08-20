@@ -1,11 +1,11 @@
-// Gera o `vars.CONFIG_JSON` dos workers a partir do config.json — UMA fonte de
+// Gera o `vars.CONFIG_JSON` dos workers a partir do config.json: UMA fonte de
 // verdade.
 //
 // Por que existe: o CONFIG_JSON vivia copiado à mão em quatro arquivos
 // wrangler, com um comentário pedindo "manter em sincronia". Config duplicada
 // é config divergente: basta um deploy esquecer uma cópia para o coletor
-// posicionar com um `shopNameMatch` e a análise com outro — e o sintoma
-// aparece dias depois, como dado errado, não como erro.
+// posicionar com um `shopNameMatch` e a análise com outro, e o sintoma
+// aparece dias depois, como dado errado. Não como erro.
 //
 //   node scripts/sync-config.mjs [--check]
 //
@@ -15,7 +15,7 @@
 // O que NÃO vai para a nuvem: segredos (webhook, cookie) e o que só faz
 // sentido no runtime local (porta, cadência do loop, toast do Windows). O
 // worker ignora o que sobra, mas mandar segredo em `vars` seria gravá-lo em
-// texto puro na configuração do Worker — eles vão por `wrangler secret put`.
+// texto puro na configuração do Worker. Eles vão por `wrangler secret put`.
 import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';

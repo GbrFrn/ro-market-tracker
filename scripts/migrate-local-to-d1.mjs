@@ -1,7 +1,7 @@
 // Gera SQL de migração dos dados LOCAIS (data/) para o D1 da nuvem.
 // Uso:  node scripts/migrate-local-to-d1.mjs > scripts/.migrate.sql
 //       npx wrangler d1 execute <seu-banco> --remote --file scripts/.migrate.sql
-// Idempotente-ish: kv usa upsert; tabelas de série são INSERT puro — rode a
+// Idempotente-ish: kv usa upsert; tabelas de série são INSERT puro, rode a
 // migração UMA vez, num banco recém-criado.
 import fs from 'node:fs';
 import path from 'node:path';

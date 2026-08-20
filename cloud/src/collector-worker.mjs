@@ -1,5 +1,5 @@
 // Entrada do worker de coleta: mapeia cada cron para a sua fatia.
-// Um fetch por invocação — ver collect.mjs. Deploy: wrangler.collector.jsonc.
+// Um fetch por invocação, ver collect.mjs. Deploy: wrangler.collector.jsonc.
 import { collectSnapshot } from './collect.mjs';
 
 const SLICE_BY_CRON = {

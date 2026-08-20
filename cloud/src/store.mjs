@@ -1,7 +1,7 @@
-// Camada de persistência D1 — equivalente de nuvem dos arquivos data/ locais.
+// Camada de persistência D1, equivalente de nuvem dos arquivos data/ locais.
 // kv = blobs de estado (state/intel/cooldowns/parascan); tabelas = séries
 // append-only. Escritas do ciclo vão num ÚNICO db.batch (transacional): ou o
-// ciclo inteiro persiste, ou nada — melhor ainda que o append síncrono local.
+// ciclo inteiro persiste, ou nada, melhor ainda que o append síncrono local.
 
 export async function kvGet(db, key, fallback) {
   const r = await db.prepare('SELECT value FROM kv WHERE key = ?').bind(key).first();
@@ -9,7 +9,7 @@ export async function kvGet(db, key, fallback) {
   try { return JSON.parse(r.value); } catch { return fallback; }
 }
 
-// Blob cru (texto JSON como está no banco) — para rotas que só repassam o
+// Blob cru (texto JSON como está no banco), para rotas que só repassam o
 // valor ao cliente: evita parse+stringify de ~70KB no endpoint mais quente
 // (/api/state é chamado a cada poll de cada aba do dashboard).
 export async function kvGetRawText(db, key) {
@@ -18,7 +18,7 @@ export async function kvGetRawText(db, key) {
 }
 
 // Várias chaves kv numa ÚNICA ida ao D1: cada roundtrip da binding custa CPU
-// do isolate (~0,3-1ms) — as 6 leituras soltas do coletor eram parte relevante
+// do isolate (~0,3-1ms): as 6 leituras soltas do coletor eram parte relevante
 // do overhead fixo, que precisa caber nos 10ms do free. Chave ausente/JSON
 // inválido simplesmente não aparece no resultado (caller aplica o fallback).
 export async function kvGetMany(db, keys) {
@@ -36,7 +36,7 @@ export function kvSetStmt(db, key, obj) {
 
 // ---------- intel: uma linha kv por vendedor ----------
 // Chave `intel:s:<sellerKey>`; pendências num blob próprio. O blob único
-// chegou a 246 KB relido e reescrito a cada tick — sozinho passava do teto de
+// chegou a 246 KB relido e reescrito a cada tick, sozinho passava do teto de
 // CPU. Assim o tick paga só pelos vendedores do livro atual.
 export const INTEL_PREFIX = 'intel:s:';
 const CHUNK = 60; // teto conservador de binds por statement no D1
@@ -61,7 +61,7 @@ export function intelSetStmt(db, seller) {
 }
 
 // Upsert MULTI-LINHA (um statement para N vendedores). Statement no D1 não é
-// de graça: cada um custa CPU do isolate no bind/serialização — trocar o blob
+// de graça: cada um custa CPU do isolate no bind/serialização, trocar o blob
 // único por ~25 statements soltos comeu boa parte do ganho da v1.12.0 (tick
 // medido em 15-16 ms na nuvem). Teto de binds do D1 = 100 ⇒ lotes de 40.
 export function intelSetManyStmts(db, sellers) {
@@ -133,7 +133,7 @@ export function insertSaleStmt(db, rec) {
 
 const parseRows = (res) => (res.results || []).map((r) => { try { return JSON.parse(r.obj); } catch { return null; } }).filter(Boolean);
 
-// Leitura enxuta do histórico: o json_extract roda no SQLite, não no isolate —
+// Leitura enxuta do histórico: o json_extract roda no SQLite. Não no isolate, 
 // parsear milhares de blobs a cada 2 min estourava o teto de CPU. O filtro
 // `yourPrice IS NOT NULL` é parte da defesa: measureRates descarta essas linhas
 // de qualquer jeito (só mede com você no livro).
@@ -149,7 +149,7 @@ export async function queryHistorySlim(db, server, side, sinceMs) {
 }
 
 // Histórico completo como TEXTO JSON pronto (rota /api/history): os obj já são
-// JSON válidos — concatenar é O(n) sem parse/stringify no worker.
+// JSON válidos, concatenar é O(n) sem parse/stringify no worker.
 export async function queryHistoryRawJson(db, server, side, sinceMs) {
   const res = await db.prepare('SELECT obj FROM history WHERE server = ? AND side = ? AND t >= ? ORDER BY t ASC')
     .bind(server, side, sinceMs).all();
@@ -168,7 +168,7 @@ export async function querySales(db, limit) {
   return parseRows(res);
 }
 
-// Totais de vendas agregados NO D1 (sales nunca rotaciona — parsear a tabela
+// Totais de vendas agregados NO D1 (sales nunca rotaciona, parsear a tabela
 // inteira no worker cresceria para sempre; o SUM roda no SQLite). Espelha a
 // semântica do briefing: pendente fora dos totais; confirmado = !pending.
 export async function salesTotals(db) {
@@ -194,7 +194,7 @@ export async function salesTotals(db) {
 }
 
 // confirmação do dono para venda pendente (sumiço total): localizar pelo id
-// embutido no obj e corrigir a linha — ÚNICA mutação permitida em sales.
+// embutido no obj e corrigir a linha, ÚNICA mutação permitida em sales.
 export async function findSaleByJsonId(db, id) {
   const res = await db.prepare('SELECT rowid AS rid, obj FROM sales WHERE obj LIKE ? ORDER BY t DESC LIMIT 1')
     .bind(`%"id":"${id}"%`).all();

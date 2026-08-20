@@ -1,14 +1,14 @@
 'use strict';
 /*
- * Market Tracker — runtime LOCAL (Node 18+, zero dependências).
+ * Market Tracker, runtime LOCAL (Node 18+, zero dependências).
  * Toda a lógica de contrato/cálculo/narrativa vive em lib/engine.js,
- * compartilhada com o runtime de nuvem (cloud/ — Cloudflare Worker).
+ * compartilhada com o runtime de nuvem (cloud/, Cloudflare Worker).
  * Este arquivo cuida do que é do Node: fs, HTTP local, toast do Windows,
  * Discord webhook, agendamento em loop e o circuit breaker de coleta.
  *
  * Acesso educado por design: sequencial, com intervalo entre requisições,
  * jitter no ciclo, backoff que respeita Retry-After e circuit breaker por
- * fonte — 429 na gnjoy ⇒ recuo FIXO de 1 hora (pedido do dono).
+ * fonte, 429 na gnjoy ⇒ recuo FIXO de 1 hora (pedido do dono).
  */
 
 const http = require('http');
@@ -29,12 +29,12 @@ const EVENTS_FILE = path.join(DATA_DIR, 'market-events.jsonl');
 const BRIEFING_FILE = path.join(DATA_DIR, 'BRIEFING.md');
 fs.mkdirSync(DATA_DIR, { recursive: true });
 
-// Id do Server Action do modal (pode rotacionar em deploys do site — ver README).
+// Id do Server Action do modal (pode rotacionar em deploys do site, ver README).
 const DAILY_ACTION_ID = CONFIG.dailyActionId || '40a3f7a2ade1ce8f0b65438f43a533e65968363fe9';
 const REAPPEAR_WINDOW_MS = 2 * 3600e3;
 
 const { nf, z, fmtDur } = E;
-// identidade (nome do app, item, ticker) vem SÓ do config — ver config.example.json
+// identidade (nome do app, item, ticker) vem SÓ do config, ver config.example.json
 const IDENT = E.appIdentity(CONFIG);
 
 // ---------- utilidades do runtime ----------
@@ -58,7 +58,7 @@ function notifyToast(title, msg) {
   } catch (e) { log('toast:', e.message); }
 }
 
-// Webhook do Discord (config.discordWebhook — segredo local; na nuvem via
+// Webhook do Discord (config.discordWebhook, segredo local; na nuvem via
 // `wrangler secret put`). Falha de notificação nunca derruba o ciclo.
 function notifyDiscord(title, msg) {
   const url = CONFIG.discordWebhook;
@@ -135,8 +135,8 @@ async function politeFetch(url, init, attempt = 0) {
 
 // ---------- coletores (contrato compartilhado no engine) ----------
 const paraCache = new Map();
-// fluxo do livro por servidor|lado (chegadas/vida das listagens) — vive no
-// processo, como o paraCache: é rastreio interno, não estado publicado
+// fluxo do livro por servidor|lado (chegadas/vida das listagens), vive no
+// processo, como o paraCache: é rastreio interno. Não estado publicado
 const flowMem = new Map();
 const collectors = E.makeCollectors({
   politeFetch, sleep, log, paraCache,
@@ -259,11 +259,11 @@ function appendHistory(server, side, market, pos, src, attr, restocking) {
     best: pos.best ? pos.best.price : null,
     bestComp: pos.bestComp ? pos.bestComp.price : null,
     yourPrice: you ? you.price : null, yourRank: you ? you.rank : null, yourUnitsAhead: you ? you.unitsAhead : null,
-    // estoque TOTAL das suas vitrines no ciclo — permite curva de estoque e
+    // estoque TOTAL das suas vitrines no ciclo, permite curva de estoque e
     // medição do SEU dreno real sem reconstruir por textos de venda
     yourQty: pos.you ? pos.you.qtyTotal : null,
   };
-  // quem mudou a fila neste ciclo (só quando houve mudança — ver engine)
+  // quem mudou a fila neste ciclo (só quando houve mudança, ver engine)
   if (attr) { rec.aheadDelta = attr.items; if (attr.youMoved) rec.youMoved = true; }
   // ciclos do modo repondo estoque ficam FORA das medições (measureRates)
   if (restocking) rec.restocking = true;
@@ -356,7 +356,7 @@ async function collectMarket(server, srv) {
       };
     }
     // blindagem contra agregado envenenado por venda-outlier (ver engine);
-    // aviso no feed só na TRANSIÇÃO (liga/desliga), nunca a cada ciclo
+    // aviso no feed só na TRANSIÇÃO (liga/desliga). Nunca a cada ciclo
     E.sanitizeMarketAvg(market, srv.series);
     const prevAvgAdjusted = !!(srv.market && srv.market.avgAdjusted);
     if (market && market.avgAdjusted && !prevAvgAdjusted) {
@@ -369,7 +369,7 @@ async function collectMarket(server, srv) {
     const mktDv = market && market.vol != null && prevMktVol != null ? Math.max(0, market.vol - prevMktVol) : null;
     srv.market = market;
     // log do "montante vendido": cada acréscimo do volume cumulativo vira
-    // evento com o horário da DETECÇÃO — base para achar horário de pico
+    // evento com o horário da DETECÇÃO, base para achar horário de pico
     if (market && market.vol != null && prevMktVol != null && market.vol > prevMktVol) {
       emitEvent({ t: Date.now(), server, type: 'mkt_vol_delta', dv: market.vol - prevMktVol, vol: market.vol });
     }
@@ -403,7 +403,7 @@ async function collectSide(server, srv, side, ctx) {
       try {
         const prev = srv[side.key] || null;
         // baseline = estado anterior com dataTs (livro VAZIO fresco também
-        // vale — "nada listado em T" é informação)
+        // vale, "nada listado em T" é informação)
         const baseTs = prev && prev.dataTs != null ? prev.dataTs : null;
         // NUNCA regredir: dado não-mais-novo não sobrescreve nem compara
         if (baseTs != null && book.dataTs <= baseTs) {
@@ -416,7 +416,7 @@ async function collectSide(server, srv, side, ctx) {
         }
         // FLUXO do livro (chegadas/vida das listagens): ssi novo = chegada,
         // ssi que some = morte. Livro truncado não dá veredito (o meio pode
-        // estar faltando), então o tick inteiro é pulado — trackFlow com
+        // estar faltando), então o tick inteiro é pulado, trackFlow com
         // lista vazia é no-op.
         const fk = server + '|' + side.key;
         const flow = E.trackFlow(flowMem.get(fk) || {}, book.truncated ? [] : book.list, {
@@ -435,7 +435,7 @@ async function collectSide(server, srv, side, ctx) {
         // comparações MONOTÔNICAS por frescor; deltas/intel exigem livro
         // anterior NÃO-vazio; vendas só exigem baseline.
         // Modo repondo estoque: comparações SUAS pausam, e o 1º ciclo após
-        // sair (prev.restocking) é baseline novo — reposição não vira venda.
+        // sair (prev.restocking) é baseline novo, reposição não vira venda.
         const restocking = !!(state.restockMode && state.restockMode.on);
         const prevWasRestocking = !!(prev && prev.restocking);
         const fresher = baseTs != null;
@@ -444,7 +444,7 @@ async function collectSide(server, srv, side, ctx) {
         const deltas = userCmp && hadRows ? E.buildDeltaAlerts(prev, pos, side.betterIsLower, ENGINE_CFG, mktDv) : [];
         const attr = userCmp && hadRows ? E.aheadAttribution(prev, pos, side.betterIsLower) : null;
         const sales = userCmp ? E.detectSales(prev, pos, side.key) : [];
-        // SUA última reprecificação neste lado — base da latência de reação
+        // SUA última reprecificação neste lado, base da latência de reação
         const youMovedAt = restocking ? null : (attr && attr.youMoved ? Date.now() : (prev && prev.youMovedAt) || null);
         E.updateCompetitorIntel(intelCtx, server, side.key, fresher && hadRows ? prev : null, pos, book, rate, prevMktVol, market && market.vol != null ? market.vol : null, youMovedAt, restocking);
         // motor de ação: recomendação única do ciclo (regras auditáveis)
@@ -602,7 +602,7 @@ function buildBriefingLocal() {
 }
 
 // ---------- confirmação de venda pendente ----------
-// Sumiço TOTAL das vitrines é ambíguo — o evento entra como pending e o
+// Sumiço TOTAL das vitrines é ambíguo: o evento entra como pending e o
 // desfecho confirmado (E.resolveSaleOutcome) corrige a ÚNICA linha do
 // sales.jsonl (correção pontual; o arquivo segue append-only no resto).
 function resolveSale(id, outcome, unitsRaw) {
@@ -641,7 +641,7 @@ function rewriteSaleLine(id, rec) {
 }
 
 // conciliação (ideia do dono): o volume cumulativo do servidor limita quantas
-// unidades PODEM ter sido vendidas desde o sumiço — ΔV=0 prova fechamento.
+// unidades PODEM ter sido vendidas desde o sumiço, ΔV=0 prova fechamento.
 function reconcilePendingSales(server, curVol) {
   const windowMs = (CONFIG.salesReconcileMin || 10) * 60000;
   for (const rec of state.salesLog) {

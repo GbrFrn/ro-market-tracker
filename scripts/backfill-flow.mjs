@@ -1,9 +1,9 @@
-// Backfill — semeia `flow:<servidor>` (chegadas e vida das listagens)
+// Backfill, semeia `flow:<servidor>` (chegadas e vida das listagens)
 // com o que a tabela `events` já guarda.
 //
 // Porquê: o rastreio de fluxo é incremental (ssi novo = chegada, ssi que some =
 // morte) e, sozinho, levaria ~um dia para juntar amostra. Mas o tracker já
-// gravou `listed`/`delisted`/`listing_gone_seller_active` desde o primeiro ciclo —
+// gravou `listed`/`delisted`/`listing_gone_seller_active` desde o primeiro ciclo, 
 // dá para nascer com a medição pronta em vez de com um "calibrando".
 //
 // Uso (a partir da raiz do repo):
@@ -11,7 +11,7 @@
 //   npx wrangler d1 execute <seu-banco> --remote --file scripts/.backfill-flow.sql
 //
 // Idempotente: reescreve a chave inteira a partir dos eventos. Pode rodar
-// antes ou depois do deploy — o brain só ADICIONA ao que encontrar, e a
+// antes ou depois do deploy: o brain só ADICIONA ao que encontrar, e a
 // primeira leitura com `open` cheio não conta chegada fantasma.
 import fs from 'node:fs';
 import path from 'node:path';
@@ -33,7 +33,7 @@ const evs = d1(
   `FROM events WHERE t >= ${since} AND type IN ('listed','delisted','listing_gone_seller_active') ORDER BY t ASC`);
 
 // nascimento = 1º `listed` do ssi; morte = 1ª saída posterior. Sem morte, a
-// listagem entra como VIVA (`open`) — é chegada contada, vida ainda não.
+// listagem entra como VIVA (`open`), é chegada contada, vida ainda não.
 const born = new Map();
 const died = new Map();
 for (const e of evs) {

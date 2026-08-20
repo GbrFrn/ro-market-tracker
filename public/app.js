@@ -87,7 +87,7 @@ function render() {
   $('#itemName').textContent = STATE.itemName + ' · lojas: ' + STATE.shopNameMatch;
   if (document.title !== `${appName} · ${STATE.itemName}`) document.title = `${appName} · ${STATE.itemName}`;
   // beatT = heartbeat AO VIVO do coletor (emendado no /api/state); updatedAt é
-  // a última ANÁLISE (brain, até ~2 min atrás por design — workers separados)
+  // a última ANÁLISE (brain, até ~2 min atrás por design, workers separados)
   const beatMs = STATE.beatT || (STATE.updatedAt ? Date.parse(STATE.updatedAt) : null);
   const upEl = $('#updatedAt');
   upEl.textContent = beatMs ? new Date(beatMs).toLocaleString('pt-BR') : '—';
@@ -241,13 +241,13 @@ async function toggleRestock() {
     const j = await r.json();
     if (j && j.restockMode !== undefined) STATE.restockMode = j.restockMode;
   } catch (e) {
-    // erro VISÍVEL — falha silenciosa fez o botão parecer morto uma vez; nunca mais
+    // erro VISÍVEL, falha silenciosa fez o botão parecer morto uma vez; nunca mais
     b.textContent = '📦 erro'; b.disabled = false;
     b.title = 'Falha ao alternar: ' + e.message + ' — recarregue (Ctrl+F5) e tente de novo';
     return;
   }
   b.disabled = false;
-  // feedback IMEDIATO com a resposta do servidor — sem esperar ciclo nem poll
+  // feedback IMEDIATO com a resposta do servidor, sem esperar ciclo nem poll
   renderStatus((STATE.servers && STATE.servers[sel.server] || {})[sel.side]);
   getState();
 }
@@ -353,7 +353,7 @@ function renderFarm(srv, data) {
   if (you) stats.push(farmStat('Estoque atual', `${fmtN(myQtyT)} un.${(you.vitrines || 1) > 1 ? ` (${you.vitrines} vitrines)` : ''}`, fmtZBig(myGross) + ' brutos', 'Suas unidades listadas neste lado (todas as vitrines), cada uma no próprio preço'));
 
   let verdictHtml = '', modelTxt = '';
-  // A vazão que decide sustentabilidade é a SUA (medida), não a do mercado
+  // A vazão que decide sustentabilidade é a SUA (medida). Não a do mercado
   // inteiro: o mercado absorver 2.000 un./dia não adianta se as suas saem a 380.
   const ri = (you && you.rateInfo) || {};
   const measured = ri.basis === 'medido' && ri.perDay > 0;
@@ -395,7 +395,7 @@ const ACTION_STYLE = {
 function renderAdvice(data) {
   const el = $('#advice'); if (!el) return;
   // fato controlado por VOCÊ vence o blob do ciclo: com o modo repondo ativo,
-  // a recomendação do último ciclo (ex.: "liste já") é mascarada NA HORA —
+  // a recomendação do último ciclo (ex.: "liste já") é mascarada NA HORA, 
   // o servidor converge no ciclo seguinte, mas a tela não pode mandar você
   // listar enquanto você declarou estar repondo.
   if (STATE.restockMode && STATE.restockMode.on) {
@@ -573,7 +573,7 @@ function drawXLabels(ctx, hist, X, minX, maxX, W, H, pad) {
 }
 
 // ---------- histórico: DOIS painéis empilhados (preço em cima, fila embaixo) ----------
-// Um eixo por painel, X compartilhado, crosshair e tooltip únicos — nada de
+// Um eixo por painel, X compartilhado, crosshair e tooltip únicos, nada de
 // eixo duplo. Cores: paleta categórica validada (ordem fixa de slots).
 const SERIES_DEF = [
   { key: 'mAvg', label: 'Preço médio', color: '#3987e5', tip: 'Média praticada a cada coleta (agregado do site; quando um outlier distorce o agregado, vale a mediana 7d — cru em mAvgRaw)' },
@@ -618,7 +618,7 @@ function renderHistCtl() {
 async function refreshHist() {
   if (!sel.server || !sel.side) return;
   // Incremental: se o cache já cobre este servidor/lado/janela, pede só as
-  // linhas novas (?since=) — poupa a cota diária de leituras do D1 free (o
+  // linhas novas (?since=), poupa a cota diária de leituras do D1 free (o
   // full fetch a cada poll de 30s relia a janela inteira). Full fetch só no
   // primeiro load, na troca de servidor/lado ou ao AMPLIAR a janela.
   const key = sel.server + '|' + sel.side;

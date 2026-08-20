@@ -1,4 +1,4 @@
-// Coleta (estágio 1 de 2). Três crons, UM fetch por invocação — o plano free
+// Coleta (estágio 1 de 2). Três crons, UM fetch por invocação: o plano free
 // dá 10 ms de CPU por invocação e cada fetch+parse custa ~4-5 ms.
 //   */2    fatia VENDA  frente do livro -> history + snap + beat
 //   1-59/4 fatia MARKET agregado do site -> snap.market + beatB
@@ -12,12 +12,12 @@ import { parseCfg, makeFormatters, makePoliteFetch, sleep } from './common.mjs';
 
 // 45s: as fatias disparam a 1 min de distância (pares × 1-59/4); com os 90s
 // antigos a fatia seguinte seria pulada mesmo com a anterior já encerrada.
-// Um kill duro de CPU não roda o finally e deixa o lock armado — 45s garante
+// Um kill duro de CPU não roda o finally e deixa o lock armado, 45s garante
 // que ele expire antes do próximo tick (2 min).
 const LOCK_MS = 45e3;
 const TAIL_TTL_MS = 10 * 60e3; // cauda conhecida vale por 10 min (2-3 refreshes perdidos)
 
-// opts.slice: 'VENDA' | 'MARKET' | 'AUX' | undefined (ciclo completo —
+// opts.slice: 'VENDA' | 'MARKET' | 'AUX' | undefined (ciclo completo, 
 // testes e runtime legado). O ciclo completo mantém o comportamento antigo,
 // com a economia adaptativa de ordenações do fetchTrading.
 export async function collectSnapshot(env, opts = {}) {
@@ -55,7 +55,7 @@ export async function collectSnapshot(env, opts = {}) {
 
     // cache do paramercado sobrevive entre invocações em chave PRÓPRIA
     // (paridade com o runtime local, onde o Map vive no processo; fora do snap
-    // de propósito — o brain parseia o snap todo tick e não usa este cache)
+    // de propósito: o brain parseia o snap todo tick e não usa este cache)
     const paraCache = new Map(kvs.paraCache || prevSnap.para || []);
     const collectors = E.makeCollectors({
       politeFetch: pf.politeFetch, sleep, log, paraCache,
@@ -84,7 +84,7 @@ export async function collectSnapshot(env, opts = {}) {
     };
 
     // Cauda do livro (ofertas longe da frente): quando a página crítica não
-    // cobre o livro, funde a cauda conhecida — tailRows (refresh de 4 min da
+    // cobre o livro, funde a cauda conhecida, tailRows (refresh de 4 min da
     // fatia AUX) ou o livro do tick anterior. Rank/undercut saem da frente
     // fresca; a cauda só dá profundidade (ladder, totalUnits) e tolera atraso.
     // Linhas `mine` NÃO são carregadas: uma vitrine sua fantasma enganaria o
@@ -111,7 +111,7 @@ export async function collectSnapshot(env, opts = {}) {
         market: prev.market, books: {},
       };
 
-      // fatia AUX: UMA ação por invocação (= um fetch), por prioridade —
+      // fatia AUX: UMA ação por invocação (= um fetch), por prioridade, 
       // série diária vencida > cauda do livro VENDA a renovar. Desde a v1.14.0
       // não há mais livro COMPRA para buscar, então a cauda (que alimenta o
       // rastreio de fluxo) renova com muito mais frequência.
@@ -186,7 +186,7 @@ export async function collectSnapshot(env, opts = {}) {
       cur.rateBasis = rate ? rate.basis : null;
 
       // medições lentas (cache do brain) só para dar realismo ao pos (ladder);
-      // ausente/vencido, o pos degrada de leve — nunca recalcula aqui
+      // ausente/vencido, o pos degrada de leve. Nunca recalcula aqui
       const ratesStore = kvs['rates:' + server] || {};
 
       for (const side of sides) {
@@ -232,7 +232,7 @@ export async function collectSnapshot(env, opts = {}) {
           };
           // mercado do ÚLTIMO agregado conhecido (fatia MARKET, ≤4 min): mVol
           // repetido entre linhas dá Δ=0 e o salto seguinte carrega o
-          // acumulado — Δ continua correto, só com resolução de 4 min
+          // acumulado, Δ continua correto, só com resolução de 4 min
           stmts.push(insertHistoryStmt(db, {
             t: Date.now(), server, side: side.key, src: book.source,
             mMin: cur.market ? cur.market.min : null, mAvg: cur.market ? cur.market.avg : null, mMax: cur.market ? cur.market.max : null, mVol: cur.market && cur.market.vol != null ? cur.market.vol : null,
